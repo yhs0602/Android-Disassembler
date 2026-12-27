@@ -100,12 +100,14 @@ class BinaryDisasmData(val file: AbstractFile, val handle: Int) : PreparedTabDat
                 16
             )
         )
+        // The native disassembler does not check that the address is inside the file.
+        if (!isValidAddress(address)) return
         writep = position
         if (currentAddress.value == 0L)
-            _currentAddress.value = address + file.codeSectionBase - file.codeVirtAddr
+            _currentAddress.value = address
         val newItems = assemblyProvider.getSome(
             binaryContents,
-            address + file.codeSectionBase - file.codeVirtAddr /*address-file.codeVirtualAddress*/,
+            toFileOffset(address),
             file.getBinaryLength(),
             address,
             INSERT_COUNT
@@ -136,8 +138,9 @@ class BinaryDisasmData(val file: AbstractFile, val handle: Int) : PreparedTabDat
 
     fun returnJump() {
         val to = backstack.pop()
-        jumpto(to)
-        backstack.pop()
+        if (jumpto(to)) {
+            backstack.pop()
+        }
     }
 
     fun jumpto(address: Long): Boolean {
@@ -157,8 +160,11 @@ class BinaryDisasmData(val file: AbstractFile, val handle: Int) : PreparedTabDat
     }
 
     private fun isValidAddress(address: Long): Boolean {
-        return if (address > file.getBinaryLength() + file.codeVirtAddr) false else address >= 0
+        return toFileOffset(address) in 0 until file.getBinaryLength()
     }
+
+    private fun toFileOffset(address: Long): Long =
+        address + file.codeSectionBase - file.codeVirtAddr
 
     fun setCurrentAddressByFirstItemIndex(firstVisibleItemIndex: Int) {
         _currentAddress.value = positionToAddress.get(firstVisibleItemIndex)
