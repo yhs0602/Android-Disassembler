@@ -19,6 +19,7 @@ import org.json.JSONException
 import splitties.init.appCtx
 import java.io.File
 import java.io.IOException
+import java.util.UUID
 import java.util.zip.ZipFile
 
 /**
@@ -97,7 +98,7 @@ object ProjectManager {
     ): ProjectModel {
 //        require(if (useDefault) true else file.isDirectory)
         val projectModel: ProjectModel
-        val projectFolder = rootdir.resolve(projectName.toValidFileName())
+        val projectFolder = resolveProjectDirectory(rootdir, projectName)
         projectFolder.delete()
         projectFolder.mkdirs()
         val projectInfoFile = projectFolder.resolve("project_info.json")
@@ -221,7 +222,7 @@ object ProjectManager {
         if (!infoFile.isAccessible())
             throw NotProjectException(source.absolutePath)
         val extractedProjectModel = openProject(infoFile.absolutePath)
-        val projectDir = rootdir.resolve(extractedProjectModel.name.toValidFileName())
+        val projectDir = resolveProjectDirectory(rootdir, extractedProjectModel.name)
         projectDir.deleteRecursively()
         projectDir.mkdirs()
         dest.copyRecursively(projectDir)
@@ -293,6 +294,21 @@ object ProjectManager {
             return sub.substring(1)
         return sub
     }
+}
+
+/**
+ * Returns the folder of the project called [projectName], always a direct child of [rootDir].
+ *
+ * Names that would point at [rootDir] itself or outside it, such as "" or "..", get a new folder.
+ * Its name is random, so that no other project name resolves to it: callers may delete the
+ * returned folder.
+ */
+internal fun resolveProjectDirectory(rootDir: File, projectName: String): File {
+    val directoryName = projectName.toValidFileName()
+    if (directoryName.isNotBlank() && directoryName != "." && directoryName != "..") {
+        return rootDir.resolve(directoryName)
+    }
+    return rootDir.resolve("unnamed_${UUID.randomUUID()}")
 }
 
 sealed class ProjectOpenAction {

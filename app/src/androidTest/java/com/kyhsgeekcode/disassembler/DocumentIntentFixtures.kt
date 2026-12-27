@@ -108,12 +108,12 @@ fun createAdvancedImportResultForFile(
     return Instrumentation.ActivityResult(Activity.RESULT_OK, resultIntent)
 }
 
-fun createProjectArchiveFixture(): File {
+fun createProjectArchiveFixture(projectName: String = "ArchiveFixture"): File {
     val context = ApplicationProvider.getApplicationContext<Context>()
     val archiveFile = context.cacheDir.resolve("androidTest/archive-fixture/ArchiveFixture.zip")
     archiveFile.parentFile?.mkdirs()
     val projectModel = ProjectModel(
-        name = "ArchiveFixture",
+        name = projectName,
         generatedFolder = "baseFolder",
         projectType = ProjectType.UNKNOWN,
         sourceFilePath = "sourceFilePath",

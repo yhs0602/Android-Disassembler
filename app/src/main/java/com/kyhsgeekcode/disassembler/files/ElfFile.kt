@@ -4,28 +4,47 @@ import android.util.Log
 import com.kyhsgeekcode.disassembler.ImportSymbol
 import com.kyhsgeekcode.disassembler.Symbol
 import nl.lxtreme.binutils.elf.Elf
+import nl.lxtreme.binutils.elf.MachineType
 import nl.lxtreme.binutils.elf.SectionType
 import java.io.File
 import java.io.IOException
+import java.io.RandomAccessFile
 import java.nio.ByteBuffer
 import java.util.*
 
+private const val PLT_ENTRY_SIZE = 16L
+
+/** Functions first, and symbols without an address last. */
+internal val exportSymbolOrder: Comparator<Symbol> =
+    compareBy({ it.st_value == 0L }, { it.type != Symbol.Type.STT_FUNC })
+
 class ElfFile(file: File, filec: ByteArray) : AbstractFile() {
-    fun getPltIndexFromJumpAddress(address: Long): Int {
-        Log.d(TAG, "GetPltIndexFromJumpAddress $address")
-        pltRange?.let {
-            if (address in it) {
-                val offset = address - it.first
-                if (offset % 16 == 0L) {
-                    val index = offset / 16
-                    return (index - 1L).toInt()
-                }
-            }
+    /** Returns the imported function that the PLT entry at [address] calls, or null if unknown. */
+    fun getPltImport(address: Long): ImportSymbol? = pltImports[address]
+
+    /**
+     * Imported functions by the address of their PLT entry.
+     *
+     * The PLT is a header followed by one 16-byte entry per jump slot relocation, in the same order.
+     * A PLT with any other layout is not resolved, because its names would be wrong.
+     */
+    private val pltImports: Map<Long, ImportSymbol> by lazy {
+        val (headerSize, jumpSlotType) = when (elf.header.machineType) {
+            MachineType.i386, MachineType.x86_64 -> 16L to 7
+            MachineType.ARM -> 32L to 22
+            MachineType.AARCH64 -> 32L to 1026
+            else -> return@lazy emptyMap()
         }
-        return -1
+        val jumpSlots = importSymbols.filter { it.type == jumpSlotType }
+        if (pltSize != headerSize + jumpSlots.size * PLT_ENTRY_SIZE) return@lazy emptyMap()
+
+        jumpSlots.withIndex().associate { (index, symbol) ->
+            pltAddress + headerSize + index * PLT_ENTRY_SIZE to symbol
+        }
     }
 
-    private var pltRange: LongRange? = 0L..0L
+    private var pltAddress = 0L
+    private var pltSize = 0L
     var elf: Elf
     var info = ""
 
@@ -188,13 +207,7 @@ class ElfFile(file: File, filec: ByteArray) : AbstractFile() {
 //            exportSymbols.removeAll { symbol ->
 //                symbol.st_value == 0L
 //            }
-            Collections.sort(exportSymbols, Comparator { p1, p2 ->
-                if (p1.st_value == 0L) return@Comparator 1
-                if (p2.st_value == 0L) return@Comparator -1
-                if (p1.type == p2.type) return@Comparator 0
-                if (p1.type == Symbol.Type.STT_FUNC) return@Comparator -1
-                if (p2.type == Symbol.Type.STT_FUNC) 1 else 0
-            })
+            Collections.sort(exportSymbols, exportSymbolOrder)
             for (sym in exportSymbols) {
                 sb.append(sym.toString())
             }
@@ -371,7 +384,8 @@ class ElfFile(file: File, filec: ByteArray) : AbstractFile() {
 // importSymbols=ParsePLT(path);
 //                    info = sb.toString()
                     // Log.i(TAG, "info=" + info);
-                    pltRange = hdr.virtualAddress..(hdr.virtualAddress + hdr.size)
+                    pltAddress = hdr.virtualAddress
+                    pltSize = hdr.size
                 }
             }
         }
@@ -493,6 +507,7 @@ class ElfFile(file: File, filec: ByteArray) : AbstractFile() {
 //        }
 //    }
 
+    @Throws(IOException::class)
     external fun loadBinary(path: String?)
     fun addSymbol(symbol: Symbol) {
         symbol.analyze()
@@ -513,10 +528,17 @@ class ElfFile(file: File, filec: ByteArray) : AbstractFile() {
     }
 
     init {
-        elf = Elf(file)
-        path = file.path
-        fileContents = filec
-        afterConstructor()
+        val channel = RandomAccessFile(file, "r").channel
+        try {
+            elf = Elf(channel)
+            path = file.path
+            fileContents = filec
+            afterConstructor()
+        } catch (e: Throwable) {
+            // The caller never gets an ElfFile to close.
+            channel.close()
+            throw e
+        }
     }
 }
 

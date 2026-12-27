@@ -4,15 +4,36 @@ import com.kyhsgeekcode.disassembler.project.computeProjectRelativePath
 import com.kyhsgeekcode.disassembler.project.computeProjectRelativePathOrNull
 import com.kyhsgeekcode.disassembler.project.importedProjectInfoFile
 import com.kyhsgeekcode.disassembler.project.relocateImportedProjectModel
+import com.kyhsgeekcode.disassembler.project.resolveProjectDirectory
 import com.kyhsgeekcode.disassembler.project.models.ProjectSourceDescriptor
 import com.kyhsgeekcode.disassembler.project.models.ProjectSourceKind
 import com.kyhsgeekcode.disassembler.project.models.ProjectModel
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.io.TempDir
 import java.io.File
 
 class ProjectManagerTest {
+    @Test
+    fun `resolveProjectDirectory keeps ordinary names`(@TempDir root: File) {
+        root.resolve("libfoo.so").mkdirs()
+
+        assertEquals(root.resolve("libfoo.so"), resolveProjectDirectory(root, "libfoo.so"))
+        assertEquals(root.resolve("ab"), resolveProjectDirectory(root, "a/b"))
+    }
+
+    @Test
+    fun `resolveProjectDirectory gives unsafe names a new folder inside the root`(@TempDir root: File) {
+        for (unsafeName in listOf("", " ", ".", "..", "/", "../", "???")) {
+            val directory = resolveProjectDirectory(root, unsafeName)
+
+            assertEquals(root.canonicalFile, directory.canonicalFile.parentFile, "name: '$unsafeName'")
+            assertEquals(false, directory.exists(), "name: '$unsafeName'")
+            directory.mkdirs()
+        }
+    }
+
     @Test
     fun `computeProjectRelativePath returns empty string for project source root`() {
         val project = projectModelFor("sample")
