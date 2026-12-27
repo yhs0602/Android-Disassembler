@@ -21,6 +21,7 @@ import com.kyhsgeekcode.disassembler.UserCanceledException
 import com.kyhsgeekcode.disassembler.files.AbstractFile
 import com.kyhsgeekcode.disassembler.models.Architecture
 import com.kyhsgeekcode.disassembler.project.ProjectDataStorage
+import com.kyhsgeekcode.disassembler.ui.MainTestTags
 import com.kyhsgeekcode.disassembler.ui.TabData
 import com.kyhsgeekcode.disassembler.ui.TabKind
 import com.kyhsgeekcode.disassembler.ui.components.AutoCompleteTextFieldDialog
@@ -239,8 +240,12 @@ fun OpenedBinaryTabs(data: BinaryTabData, viewModel: MainViewModel) {
 
 private fun binaryTabTestTag(tabKind: BinaryTabKind): String {
     return when (tabKind) {
-        is BinaryTabKind.BinaryDetail -> com.kyhsgeekcode.disassembler.ui.MainTestTags.BINARY_TAB_DETAIL
-        else -> "binary_tab_${tabKind::class.simpleName}"
+        is BinaryTabKind.BinaryOverview -> MainTestTags.BINARY_TAB_OVERVIEW
+        is BinaryTabKind.BinaryDetail -> MainTestTags.BINARY_TAB_DETAIL
+        is BinaryTabKind.BinaryImportSymbol -> MainTestTags.BINARY_TAB_IMPORT_SYMBOL
+        is BinaryTabKind.BinaryExportSymbol -> MainTestTags.BINARY_TAB_EXPORT_SYMBOL
+        is BinaryTabKind.BinaryDisasm -> MainTestTags.BINARY_TAB_DISASSEMBLY
+        is BinaryTabKind.BinaryString -> MainTestTags.BINARY_TAB_STRING
     }
 }
 
