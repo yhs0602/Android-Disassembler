@@ -481,7 +481,7 @@ CAPSTONE_EXPORT size_t CAPSTONE_API cs_disasm2(csh handle, const uint8_t *code, 
                      address, count, insn);
 }
 JNIEXPORT jstring JNICALL
-Java_com_kyhsgeekcode_disassembler_ElfFile_Demangle(JNIEnv *env, jclass thiz, jstring mangled) {
+Java_com_kyhsgeekcode_disassembler_files_ElfFile_Demangle(JNIEnv *env, jclass thiz, jstring mangled) {
     const char *cstr = env->GetStringUTFChars(mangled, NULL);
     char *demangled_name;
     int status = -1;
@@ -495,7 +495,7 @@ Java_com_kyhsgeekcode_disassembler_ElfFile_Demangle(JNIEnv *env, jclass thiz, js
 
 //#include"plthook/plthook.h"
 JNIEXPORT jobject JNICALL
-Java_com_kyhsgeekcode_disassembler_ElfFile_ParsePLT(JNIEnv *env, jclass thiz, jstring filepath) {
+Java_com_kyhsgeekcode_disassembler_files_ElfFile_ParsePLT(JNIEnv *env, jclass thiz, jstring filepath) {
     const char *filename = env->GetStringUTFChars(filepath, NULL);
     jclass pltcls = env->FindClass("com/kyhsgeekcode/disassembler/ImportSymbol");
     __android_log_print(ANDROID_LOG_VERBOSE, "Disassembler", "PLT");
@@ -752,6 +752,27 @@ struct DisassemblerSymbol {
 
 //std::vector<DisassemblerSymbol>disassemblerSymbolsList;
 
+// ELFIO trusts the sizes in the file, so a malformed section would make it read out of bounds.
+static bool hasReadableEntries(const elfio &reader, const section *sec,
+                               size_t entrySize32, size_t entrySize64) {
+    size_t entrySize = reader.get_class() == ELFCLASS32 ? entrySize32 : entrySize64;
+    return sec != nullptr && sec->get_data() != nullptr && sec->get_entry_size() >= entrySize;
+}
+
+static bool isReadableSymbolTable(const elfio &reader, const section *sec) {
+    return hasReadableEntries(reader, sec, sizeof(Elf32_Sym), sizeof(Elf64_Sym)) &&
+           (SHT_SYMTAB == sec->get_type() || SHT_DYNSYM == sec->get_type());
+}
+
+static bool isReadableRelocationTable(const elfio &reader, const section *sec) {
+    bool hasReadableRecords =
+            (SHT_REL == sec->get_type() &&
+             hasReadableEntries(reader, sec, sizeof(Elf32_Rel), sizeof(Elf64_Rel))) ||
+            (SHT_RELA == sec->get_type() &&
+             hasReadableEntries(reader, sec, sizeof(Elf32_Rela), sizeof(Elf64_Rela)));
+    return hasReadableRecords && isReadableSymbolTable(reader, reader.sections[sec->get_link()]);
+}
+
 //Pure
 void loadSymbols(const elfio &reader, JNIEnv *env, jobject thiz) {
     jclass symbolcls = env->FindClass("com/kyhsgeekcode/disassembler/Symbol");
@@ -785,7 +806,7 @@ void loadSymbols(const elfio &reader, JNIEnv *env, jobject thiz) {
     Elf_Half n = reader.sections.size();
     for (Elf_Half i = 0; i < n; ++i) {
         section *sec = reader.sections[i];
-        if (SHT_SYMTAB == sec->get_type() || SHT_DYNSYM == sec->get_type()) {
+        if (isReadableSymbolTable(reader, sec)) {
             symbol_section_accessor symbols(reader, sec);
             long long sym_no = symbols.get_symbols_num();
             if (sym_no > 0) {
@@ -810,17 +831,18 @@ void loadSymbols(const elfio &reader, JNIEnv *env, jobject thiz) {
 //                    disassemblerSymbolsList.push_back(symbol_disassembler);
                 }
             }
-        } else if(SHT_REL == sec->get_type() || SHT_RELA == sec->get_type()) {
+        } else if (isReadableRelocationTable(reader, sec)) {
             relocation_section_accessor relocations(reader, sec);
             long long rel_no = relocations.get_entries_num();
             if (rel_no > 0) {
                 for (long long i = 0; i < rel_no; ++i) {
-                    Elf64_Addr offset;
-                    Elf64_Addr symbolValue;
+                    // get_entry leaves some of these unset, such as calcValue on arm64.
+                    Elf64_Addr offset = 0;
+                    Elf64_Addr symbolValue = 0;
                     std::string symbolName;
-                    Elf_Word type;
-                    Elf_Sxword addend;
-                    Elf_Sxword calcValue;
+                    Elf_Word type = 0;
+                    Elf_Sxword addend = 0;
+                    Elf_Sxword calcValue = 0;
                     relocations.get_entry(static_cast<Elf_Xword>(i), offset,
                             symbolValue, symbolName, type, addend, calcValue);
                     jobject sym = env->NewObject(importSymbolClass, ctorImport);
@@ -843,10 +865,15 @@ void loadSymbols(const elfio &reader, JNIEnv *env, jobject thiz) {
 
 extern "C" {
 JNIEXPORT void JNICALL
-Java_com_kyhsgeekcode_disassembler_ElfFile_loadBinary(JNIEnv *env, jobject thiz, jstring path) {
+Java_com_kyhsgeekcode_disassembler_files_ElfFile_loadBinary(JNIEnv *env, jobject thiz, jstring path) {
     elfio reader;
     const char *filename = env->GetStringUTFChars(path, NULL);
-    reader.load(filename);
+    bool loaded = reader.load(filename);
+    env->ReleaseStringUTFChars(path, filename);
+    if (!loaded) {
+        env->ThrowNew(env->FindClass("java/io/IOException"), "Failed to read the ELF file");
+        return;
+    }
     loadSymbols(reader, env, thiz);
 }
 }

@@ -59,10 +59,8 @@ class DisasmIterator(val abstractFile: AbstractFile, val handle: Int) : Assembly
         if (lvi.disasmResult.isCall) {
             if (abstractFile is ElfFile) {
                 val target = lvi.disasmResult.getJumpOffset()
-                val pltIndex = abstractFile.getPltIndexFromJumpAddress(target)
-                if (pltIndex > 0) {
-                    val theSym = abstractFile.importSymbols[pltIndex]
-                    lvi.AddComment(theSym.demangled + "@plt")
+                abstractFile.getPltImport(target)?.let {
+                    lvi.AddComment(it.demangled + "@plt")
                 }
             }
         }
