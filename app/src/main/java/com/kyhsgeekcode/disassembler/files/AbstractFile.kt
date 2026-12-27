@@ -131,7 +131,6 @@ abstract class AbstractFile : Closeable {
             // 그러면 중복코드도 사라짐
             // 행복회로
             if (file.path.endsWith("assets/bin/Data/Managed/Assembly-CSharp.dll")) { // Unity C# dll file
-                val content = readFileContentsForParsing(file)
                 Logger.v(TAG, "Found C# unity dll")
                 try {
                     val facileReflector = Facile.load(file.path)
