@@ -19,6 +19,7 @@ import org.json.JSONException
 import splitties.init.appCtx
 import java.io.File
 import java.io.IOException
+import java.util.UUID
 import java.util.zip.ZipFile
 
 /**
@@ -295,22 +296,19 @@ object ProjectManager {
     }
 }
 
-private const val FALLBACK_PROJECT_DIRECTORY_NAME = "unnamed"
-
 /**
  * Returns the folder of the project called [projectName], always a direct child of [rootDir].
  *
  * Names that would point at [rootDir] itself or outside it, such as "" or "..", get a new folder.
- * Callers may delete the returned folder, so it must never contain other projects.
+ * Its name is random, so that no other project name resolves to it: callers may delete the
+ * returned folder.
  */
 internal fun resolveProjectDirectory(rootDir: File, projectName: String): File {
     val directoryName = projectName.toValidFileName()
     if (directoryName.isNotBlank() && directoryName != "." && directoryName != "..") {
         return rootDir.resolve(directoryName)
     }
-    return generateSequence(1) { it + 1 }
-        .map { rootDir.resolve("${FALLBACK_PROJECT_DIRECTORY_NAME}_$it") }
-        .first { !it.exists() }
+    return rootDir.resolve("unnamed_${UUID.randomUUID()}")
 }
 
 sealed class ProjectOpenAction {

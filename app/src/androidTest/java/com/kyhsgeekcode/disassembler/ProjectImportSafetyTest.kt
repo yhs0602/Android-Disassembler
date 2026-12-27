@@ -32,4 +32,15 @@ class ProjectImportSafetyTest {
             assertEquals("fixture-binary", File(project.sourceFilePath).readText())
         }
     }
+
+    @Test
+    fun import_withOrdinaryName_keepsProjectImportedWithUnsafeName() {
+        val unnamedProject = ProjectManager.import(createProjectArchiveFixture(""))
+        val analysisFile = File(unnamedProject.sourceFilePath).resolveSibling("analysis.txt")
+        analysisFile.writeText("keep me")
+
+        ProjectManager.import(createProjectArchiveFixture("unnamed_1"))
+
+        assertTrue(analysisFile.isFile)
+    }
 }
