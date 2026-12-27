@@ -16,8 +16,8 @@ public class Symbol {
     public Type type;
 
     public void analyze() {
-        bind = Bind.values()[st_info >> 4];
-        type = Type.values()[st_info & 0xf];
+        bind = Bind.fromInfo(st_info);
+        type = Type.fromInfo(st_info);
         demangled = ElfFile.Demangle(name);
         if ("".equals(demangled) || demangled == null)
             demangled = name;
@@ -51,18 +51,59 @@ public class Symbol {
      https://stackoverflow.com/q/48181509/8614565*/
 
     public enum Bind {
-        STB_LOCAL,
-        STB_GLOBAL,
-        STB_WEAK
+        STB_LOCAL(0),
+        STB_GLOBAL(1),
+        STB_WEAK(2),
+        STB_GNU_UNIQUE(10),
+        UNKNOWN(-1);
+
+        private final int value;
+
+        Bind(int value) {
+            this.value = value;
+        }
+
+        /**
+         * @param info the st_info field, which holds the binding in its upper 4 bits
+         */
+        static Bind fromInfo(int info) {
+            int value = (info >> 4) & 0xf;
+            for (Bind bind : values()) {
+                if (bind.value == value)
+                    return bind;
+            }
+            return UNKNOWN;
+        }
     }
 
     public enum Type {
-        STT_NOTYPE,
-        STT_OBJECT,
-        STT_FUNC,
-        STT_SECTION,
-        STT_FILE,
-        STT_COMMON
+        STT_NOTYPE(0),
+        STT_OBJECT(1),
+        STT_FUNC(2),
+        STT_SECTION(3),
+        STT_FILE(4),
+        STT_COMMON(5),
+        STT_TLS(6),
+        STT_GNU_IFUNC(10),
+        UNKNOWN(-1);
+
+        private final int value;
+
+        Type(int value) {
+            this.value = value;
+        }
+
+        /**
+         * @param info the st_info field, which holds the type in its lower 4 bits
+         */
+        static Type fromInfo(int info) {
+            int value = info & 0xf;
+            for (Type type : values()) {
+                if (type.value == value)
+                    return type;
+            }
+            return UNKNOWN;
+        }
     }
 
 }

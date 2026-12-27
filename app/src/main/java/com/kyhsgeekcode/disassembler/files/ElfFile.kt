@@ -10,6 +10,10 @@ import java.io.IOException
 import java.nio.ByteBuffer
 import java.util.*
 
+/** Functions first, and symbols without an address last. */
+internal val exportSymbolOrder: Comparator<Symbol> =
+    compareBy({ it.st_value == 0L }, { it.type != Symbol.Type.STT_FUNC })
+
 class ElfFile(file: File, filec: ByteArray) : AbstractFile() {
     fun getPltIndexFromJumpAddress(address: Long): Int {
         Log.d(TAG, "GetPltIndexFromJumpAddress $address")
@@ -188,13 +192,7 @@ class ElfFile(file: File, filec: ByteArray) : AbstractFile() {
 //            exportSymbols.removeAll { symbol ->
 //                symbol.st_value == 0L
 //            }
-            Collections.sort(exportSymbols, Comparator { p1, p2 ->
-                if (p1.st_value == 0L) return@Comparator 1
-                if (p2.st_value == 0L) return@Comparator -1
-                if (p1.type == p2.type) return@Comparator 0
-                if (p1.type == Symbol.Type.STT_FUNC) return@Comparator -1
-                if (p2.type == Symbol.Type.STT_FUNC) 1 else 0
-            })
+            Collections.sort(exportSymbols, exportSymbolOrder)
             for (sym in exportSymbols) {
                 sb.append(sym.toString())
             }
