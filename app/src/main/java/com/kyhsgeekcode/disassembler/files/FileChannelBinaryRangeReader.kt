@@ -1,13 +1,13 @@
 package com.kyhsgeekcode.disassembler.files
 
 import java.io.File
+import java.io.RandomAccessFile
 import java.nio.ByteBuffer
-import java.nio.channels.FileChannel
-import java.nio.file.StandardOpenOption
 import kotlin.math.min
 
 class FileChannelBinaryRangeReader(file: File) : BinaryRangeReader {
-    private val channel = FileChannel.open(file.toPath(), StandardOpenOption.READ)
+    // FileChannel.open and File.toPath need API 26.
+    private val channel = RandomAccessFile(file, "r").channel
 
     override val size: Long
         get() = channel.size()

@@ -23,6 +23,7 @@ import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.util.ArrayList;
 
+import kotlin.io.FilesKt;
 import nl.lxtreme.binutils.elf.Elf;
 import nl.lxtreme.binutils.elf.MachineType;
 import timber.log.Timber;
@@ -39,13 +40,17 @@ public class PEFile extends AbstractFile {
 
     public PEFile(File file, byte[] filec, BinaryContentLoader deferredContentLoader) throws IOException, NotThisFormatException {
         path = file.getPath();
-        byte[] parsingBytes = filec != null ? filec : loadBinaryContents(file, deferredContentLoader);
+        byte[] parsingBytes = filec;
+        if (parsingBytes == null) {
+            parsingBytes = deferredContentLoader != null
+                    ? deferredContentLoader.load()
+                    : FilesKt.readBytes(file);
+        }
         binaryContent = new DeferredFileBackedBinaryContent(
                 file,
                 deferredContentLoader == null ? parsingBytes : null,
                 deferredContentLoader
         );
-        contentLoaded = deferredContentLoader == null;
         try {
             pe = PEParser.parse(file);
         } catch (NegativeArraySizeException e) {
@@ -173,13 +178,6 @@ public class PEFile extends AbstractFile {
             Timber.d(e, "Error parsing PE File");
         }
 
-    }
-
-    private static byte[] loadBinaryContents(File file, BinaryContentLoader deferredContentLoader) throws IOException {
-        if (deferredContentLoader != null) {
-            return deferredContentLoader.load();
-        }
-        return java.nio.file.Files.readAllBytes(file.toPath());
     }
 
     @Override
