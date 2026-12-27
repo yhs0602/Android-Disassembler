@@ -21,7 +21,7 @@ abstract class AbstractFile : Closeable {
     }
 
     override fun toString(): String {
-        if (!::fileContents.isInitialized) {
+        if (getBinaryLength() == 0L) {
             return "The file has not been configured. You should setup manually in the first page before you can see the details."
         }
         val builder = StringBuilder(
@@ -76,7 +76,9 @@ abstract class AbstractFile : Closeable {
 
     open fun getBinaryContents(): ByteArray = fileContents
 
-    open fun getBinaryLength(): Long = getBinaryContents().size.toLong()
+    /** The size of the file, which is known before its contents are loaded. */
+    open fun getBinaryLength(): Long =
+        if (::fileContents.isInitialized) fileContents.size.toLong() else 0L
 
     companion object {
         private const val TAG = "AbstractFile"

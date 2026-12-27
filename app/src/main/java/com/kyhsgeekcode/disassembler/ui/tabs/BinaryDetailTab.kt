@@ -58,21 +58,13 @@ fun BinaryDetailTabContent(data: AbstractFile) {
     ) { destinationUri ->
         if (destinationUri != null) {
             scope.launch {
-                runCatching {
+                val result = runCatching {
                     val fullText = withContext(Dispatchers.Default) { data.toString() }
                     writeTextDocument(context.contentResolver, destinationUri, fullText)
-                }.onSuccess {
-                    Toast.makeText(
-                        context,
-                        context.getString(R.string.details_saved),
-                        Toast.LENGTH_SHORT
-                    ).show()
-                }.onFailure {
-                    Toast.makeText(
-                        context,
-                        context.getString(R.string.failSaveFile),
-                        Toast.LENGTH_SHORT
-                    ).show()
+                }
+                val message = if (result.isSuccess) R.string.details_saved else R.string.failSaveFile
+                withContext(Dispatchers.Main.immediate) {
+                    Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
                 }
             }
         }
