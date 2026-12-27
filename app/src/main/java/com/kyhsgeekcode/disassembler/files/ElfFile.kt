@@ -19,25 +19,28 @@ internal val exportSymbolOrder: Comparator<Symbol> =
     compareBy({ it.st_value == 0L }, { it.type != Symbol.Type.STT_FUNC })
 
 class ElfFile(file: File, filec: ByteArray) : AbstractFile() {
+    /** Returns the imported function that the PLT entry at [address] calls, or null if unknown. */
+    fun getPltImport(address: Long): ImportSymbol? = pltImports[address]
+
     /**
-     * Returns the imported function that the PLT entry at [address] calls, or null if unknown.
+     * Imported functions by the address of their PLT entry.
      *
      * The PLT is a header followed by one 16-byte entry per jump slot relocation, in the same order.
      * A PLT with any other layout is not resolved, because its names would be wrong.
      */
-    fun getPltImport(address: Long): ImportSymbol? {
-        val (headerSize, jumpSlotType) = when (machineType) {
+    private val pltImports: Map<Long, ImportSymbol> by lazy {
+        val (headerSize, jumpSlotType) = when (elf.header.machineType) {
             MachineType.i386, MachineType.x86_64 -> 16L to 7
             MachineType.ARM -> 32L to 22
             MachineType.AARCH64 -> 32L to 1026
-            else -> return null
+            else -> return@lazy emptyMap()
         }
         val jumpSlots = importSymbols.filter { it.type == jumpSlotType }
-        if (pltSize != headerSize + jumpSlots.size * PLT_ENTRY_SIZE) return null
+        if (pltSize != headerSize + jumpSlots.size * PLT_ENTRY_SIZE) return@lazy emptyMap()
 
-        val offset = address - pltAddress - headerSize
-        if (offset < 0 || offset % PLT_ENTRY_SIZE != 0L) return null
-        return jumpSlots.getOrNull((offset / PLT_ENTRY_SIZE).toInt())
+        jumpSlots.withIndex().associate { (index, symbol) ->
+            pltAddress + headerSize + index * PLT_ENTRY_SIZE to symbol
+        }
     }
 
     private var pltAddress = 0L

@@ -752,6 +752,27 @@ struct DisassemblerSymbol {
 
 //std::vector<DisassemblerSymbol>disassemblerSymbolsList;
 
+// ELFIO trusts the sizes in the file, so a malformed section would make it read out of bounds.
+static bool hasReadableEntries(const elfio &reader, const section *sec,
+                               size_t entrySize32, size_t entrySize64) {
+    size_t entrySize = reader.get_class() == ELFCLASS32 ? entrySize32 : entrySize64;
+    return sec != nullptr && sec->get_data() != nullptr && sec->get_entry_size() >= entrySize;
+}
+
+static bool isReadableSymbolTable(const elfio &reader, const section *sec) {
+    return hasReadableEntries(reader, sec, sizeof(Elf32_Sym), sizeof(Elf64_Sym)) &&
+           (SHT_SYMTAB == sec->get_type() || SHT_DYNSYM == sec->get_type());
+}
+
+static bool isReadableRelocationTable(const elfio &reader, const section *sec) {
+    bool hasReadableRecords =
+            (SHT_REL == sec->get_type() &&
+             hasReadableEntries(reader, sec, sizeof(Elf32_Rel), sizeof(Elf64_Rel))) ||
+            (SHT_RELA == sec->get_type() &&
+             hasReadableEntries(reader, sec, sizeof(Elf32_Rela), sizeof(Elf64_Rela)));
+    return hasReadableRecords && isReadableSymbolTable(reader, reader.sections[sec->get_link()]);
+}
+
 //Pure
 void loadSymbols(const elfio &reader, JNIEnv *env, jobject thiz) {
     jclass symbolcls = env->FindClass("com/kyhsgeekcode/disassembler/Symbol");
@@ -785,11 +806,7 @@ void loadSymbols(const elfio &reader, JNIEnv *env, jobject thiz) {
     Elf_Half n = reader.sections.size();
     for (Elf_Half i = 0; i < n; ++i) {
         section *sec = reader.sections[i];
-        // ELFIO reads entries without checking that a malformed file has data for them.
-        if (sec->get_data() == nullptr) {
-            continue;
-        }
-        if (SHT_SYMTAB == sec->get_type() || SHT_DYNSYM == sec->get_type()) {
+        if (isReadableSymbolTable(reader, sec)) {
             symbol_section_accessor symbols(reader, sec);
             long long sym_no = symbols.get_symbols_num();
             if (sym_no > 0) {
@@ -814,12 +831,7 @@ void loadSymbols(const elfio &reader, JNIEnv *env, jobject thiz) {
 //                    disassemblerSymbolsList.push_back(symbol_disassembler);
                 }
             }
-        } else if(SHT_REL == sec->get_type() || SHT_RELA == sec->get_type()) {
-            const section *symbolTable = reader.sections[sec->get_link()];
-            if (symbolTable == nullptr || symbolTable->get_data() == nullptr ||
-                (SHT_SYMTAB != symbolTable->get_type() && SHT_DYNSYM != symbolTable->get_type())) {
-                continue;
-            }
+        } else if (isReadableRelocationTable(reader, sec)) {
             relocation_section_accessor relocations(reader, sec);
             long long rel_no = relocations.get_entries_num();
             if (rel_no > 0) {
