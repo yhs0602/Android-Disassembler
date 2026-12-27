@@ -97,7 +97,7 @@ object ProjectManager {
     ): ProjectModel {
 //        require(if (useDefault) true else file.isDirectory)
         val projectModel: ProjectModel
-        val projectFolder = rootdir.resolve(projectName.toValidFileName())
+        val projectFolder = resolveProjectDirectory(rootdir, projectName)
         projectFolder.delete()
         projectFolder.mkdirs()
         val projectInfoFile = projectFolder.resolve("project_info.json")
@@ -221,7 +221,7 @@ object ProjectManager {
         if (!infoFile.isAccessible())
             throw NotProjectException(source.absolutePath)
         val extractedProjectModel = openProject(infoFile.absolutePath)
-        val projectDir = rootdir.resolve(extractedProjectModel.name.toValidFileName())
+        val projectDir = resolveProjectDirectory(rootdir, extractedProjectModel.name)
         projectDir.deleteRecursively()
         projectDir.mkdirs()
         dest.copyRecursively(projectDir)
@@ -293,6 +293,24 @@ object ProjectManager {
             return sub.substring(1)
         return sub
     }
+}
+
+private const val FALLBACK_PROJECT_DIRECTORY_NAME = "unnamed"
+
+/**
+ * Returns the folder of the project called [projectName], always a direct child of [rootDir].
+ *
+ * Names that would point at [rootDir] itself or outside it, such as "" or "..", get a new folder.
+ * Callers may delete the returned folder, so it must never contain other projects.
+ */
+internal fun resolveProjectDirectory(rootDir: File, projectName: String): File {
+    val directoryName = projectName.toValidFileName()
+    if (directoryName.isNotBlank() && directoryName != "." && directoryName != "..") {
+        return rootDir.resolve(directoryName)
+    }
+    return generateSequence(1) { it + 1 }
+        .map { rootDir.resolve("${FALLBACK_PROJECT_DIRECTORY_NAME}_$it") }
+        .first { !it.exists() }
 }
 
 sealed class ProjectOpenAction {
