@@ -7,6 +7,7 @@ import nl.lxtreme.binutils.elf.Elf
 import nl.lxtreme.binutils.elf.SectionType
 import java.io.File
 import java.io.IOException
+import java.io.RandomAccessFile
 import java.nio.ByteBuffer
 import java.util.*
 
@@ -512,10 +513,17 @@ class ElfFile(file: File, filec: ByteArray) : AbstractFile() {
     }
 
     init {
-        elf = Elf(file)
-        path = file.path
-        fileContents = filec
-        afterConstructor()
+        val channel = RandomAccessFile(file, "r").channel
+        try {
+            elf = Elf(channel)
+            path = file.path
+            fileContents = filec
+            afterConstructor()
+        } catch (e: Throwable) {
+            // The caller never gets an ElfFile to close.
+            channel.close()
+            throw e
+        }
     }
 }
 

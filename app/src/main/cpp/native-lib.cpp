@@ -811,6 +811,10 @@ void loadSymbols(const elfio &reader, JNIEnv *env, jobject thiz) {
                 }
             }
         } else if(SHT_REL == sec->get_type() || SHT_RELA == sec->get_type()) {
+            // A malformed file can link to a missing symbol table, which ELFIO would dereference.
+            if (reader.sections[sec->get_link()] == nullptr) {
+                continue;
+            }
             relocation_section_accessor relocations(reader, sec);
             long long rel_no = relocations.get_entries_num();
             if (rel_no > 0) {
