@@ -4,6 +4,7 @@ import android.util.Log
 import com.kyhsgeekcode.disassembler.ImportSymbol
 import com.kyhsgeekcode.disassembler.Symbol
 import nl.lxtreme.binutils.elf.Elf
+import nl.lxtreme.binutils.elf.MachineType
 import nl.lxtreme.binutils.elf.SectionType
 import java.io.File
 import java.io.IOException
@@ -11,26 +12,36 @@ import java.io.RandomAccessFile
 import java.nio.ByteBuffer
 import java.util.*
 
+private const val PLT_ENTRY_SIZE = 16L
+
 /** Functions first, and symbols without an address last. */
 internal val exportSymbolOrder: Comparator<Symbol> =
     compareBy({ it.st_value == 0L }, { it.type != Symbol.Type.STT_FUNC })
 
 class ElfFile(file: File, filec: ByteArray) : AbstractFile() {
-    fun getPltIndexFromJumpAddress(address: Long): Int {
-        Log.d(TAG, "GetPltIndexFromJumpAddress $address")
-        pltRange?.let {
-            if (address in it) {
-                val offset = address - it.first
-                if (offset % 16 == 0L) {
-                    val index = offset / 16
-                    return (index - 1L).toInt()
-                }
-            }
+    /**
+     * Returns the imported function that the PLT entry at [address] calls, or null if unknown.
+     *
+     * The PLT is a header followed by one 16-byte entry per jump slot relocation, in the same order.
+     * A PLT with any other layout is not resolved, because its names would be wrong.
+     */
+    fun getPltImport(address: Long): ImportSymbol? {
+        val (headerSize, jumpSlotType) = when (machineType) {
+            MachineType.i386, MachineType.x86_64 -> 16L to 7
+            MachineType.ARM -> 32L to 22
+            MachineType.AARCH64 -> 32L to 1026
+            else -> return null
         }
-        return -1
+        val jumpSlots = importSymbols.filter { it.type == jumpSlotType }
+        if (pltSize != headerSize + jumpSlots.size * PLT_ENTRY_SIZE) return null
+
+        val offset = address - pltAddress - headerSize
+        if (offset < 0 || offset % PLT_ENTRY_SIZE != 0L) return null
+        return jumpSlots.getOrNull((offset / PLT_ENTRY_SIZE).toInt())
     }
 
-    private var pltRange: LongRange? = 0L..0L
+    private var pltAddress = 0L
+    private var pltSize = 0L
     var elf: Elf
     var info = ""
 
@@ -370,7 +381,8 @@ class ElfFile(file: File, filec: ByteArray) : AbstractFile() {
 // importSymbols=ParsePLT(path);
 //                    info = sb.toString()
                     // Log.i(TAG, "info=" + info);
-                    pltRange = hdr.virtualAddress..(hdr.virtualAddress + hdr.size)
+                    pltAddress = hdr.virtualAddress
+                    pltSize = hdr.size
                 }
             }
         }

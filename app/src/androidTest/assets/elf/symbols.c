@@ -1,8 +1,10 @@
 /*
- * Source of libsymbols.so, an arm64 fixture with TLS and IFUNC symbols.
+ * Source of libsymbols.so (arm64) and libsymbols-x86_64.so, fixtures with TLS and IFUNC symbols.
  *
- * aarch64-linux-android29-clang -O1 -shared -fPIC -fno-emulated-tls -s \
- *     symbols.c -o libsymbols.so
+ * for target in aarch64:libsymbols.so x86_64:libsymbols-x86_64.so; do
+ *     ${target%%:*}-linux-android29-clang -O1 -shared -fPIC -fno-emulated-tls -s \
+ *         symbols.c -o ${target#*:}
+ * done
  */
 #include <string.h>
 

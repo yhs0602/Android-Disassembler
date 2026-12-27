@@ -785,6 +785,10 @@ void loadSymbols(const elfio &reader, JNIEnv *env, jobject thiz) {
     Elf_Half n = reader.sections.size();
     for (Elf_Half i = 0; i < n; ++i) {
         section *sec = reader.sections[i];
+        // ELFIO reads entries without checking that a malformed file has data for them.
+        if (sec->get_data() == nullptr) {
+            continue;
+        }
         if (SHT_SYMTAB == sec->get_type() || SHT_DYNSYM == sec->get_type()) {
             symbol_section_accessor symbols(reader, sec);
             long long sym_no = symbols.get_symbols_num();
@@ -811,8 +815,9 @@ void loadSymbols(const elfio &reader, JNIEnv *env, jobject thiz) {
                 }
             }
         } else if(SHT_REL == sec->get_type() || SHT_RELA == sec->get_type()) {
-            // A malformed file can link to a missing symbol table, which ELFIO would dereference.
-            if (reader.sections[sec->get_link()] == nullptr) {
+            const section *symbolTable = reader.sections[sec->get_link()];
+            if (symbolTable == nullptr || symbolTable->get_data() == nullptr ||
+                (SHT_SYMTAB != symbolTable->get_type() && SHT_DYNSYM != symbolTable->get_type())) {
                 continue;
             }
             relocation_section_accessor relocations(reader, sec);
