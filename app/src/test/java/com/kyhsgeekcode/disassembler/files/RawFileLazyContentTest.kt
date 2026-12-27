@@ -29,6 +29,16 @@ class RawFileLazyContentTest {
         assertEquals(3L, rawFile.getBinaryLength())
     }
 
+    @Test
+    fun `contents given up front are available without loading`() {
+        val file = createTempFileWithBytes(byteArrayOf(1, 2, 3))
+
+        val rawFile = RawFile(file, filecontent = byteArrayOf(4, 5))
+
+        assertEquals(2L, rawFile.getBinaryLength())
+        assertContentEquals(byteArrayOf(4, 5), rawFile.getBinaryContents())
+    }
+
     private fun createTempFileWithBytes(bytes: ByteArray) =
         kotlin.io.path.createTempFile("raw-file", ".bin").toFile().apply {
             writeBytes(bytes)

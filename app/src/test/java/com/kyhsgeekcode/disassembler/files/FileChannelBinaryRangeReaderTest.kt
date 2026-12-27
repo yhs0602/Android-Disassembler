@@ -45,6 +45,35 @@ class FileChannelBinaryRangeReaderTest {
         }
     }
 
+    @Test
+    fun readRepeatedlyContinuesAfterPartialReads() {
+        val source = ByteArray(10) { it.toByte() }
+
+        val result = readRepeatedly(offset = 2, length = 6) { buffer, position ->
+            val count = minOf(buffer.remaining(), 4)
+            buffer.put(source, position.toInt(), count)
+            count
+        }
+
+        assertContentEquals(byteArrayOf(2, 3, 4, 5, 6, 7), result)
+    }
+
+    @Test
+    fun readRepeatedlyDropsBytesThatWereNeverRead() {
+        var remaining = 3
+
+        val result = readRepeatedly(offset = 0, length = 6) { buffer, _ ->
+            if (remaining-- > 0) {
+                buffer.put(1)
+                1
+            } else {
+                -1
+            }
+        }
+
+        assertContentEquals(byteArrayOf(1, 1, 1), result)
+    }
+
     private fun createTempFileWithBytes(bytes: ByteArray): File {
         return kotlin.io.path.createTempFile("range-reader", ".bin").toFile().apply {
             writeBytes(bytes)

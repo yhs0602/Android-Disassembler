@@ -19,9 +19,7 @@ class FileChannelBinaryRangeReader(file: File) : BinaryRangeReader {
             return ByteArray(0)
         }
         val readableLength = min(length.toLong(), size - offset).toInt()
-        val buffer = ByteBuffer.allocate(readableLength)
-        channel.read(buffer, offset)
-        return buffer.array()
+        return readRepeatedly(offset, readableLength, channel::read)
     }
 
     override fun readFully(): ByteArray {
@@ -37,4 +35,19 @@ class FileChannelBinaryRangeReader(file: File) : BinaryRangeReader {
     override fun close() {
         channel.close()
     }
+}
+
+/** Calls [read] until [length] bytes are read or the file ends, because one read can return less. */
+internal fun readRepeatedly(
+    offset: Long,
+    length: Int,
+    read: (buffer: ByteBuffer, position: Long) -> Int
+): ByteArray {
+    val buffer = ByteBuffer.allocate(length)
+    while (buffer.hasRemaining()) {
+        if (read(buffer, offset + buffer.position()) < 0) {
+            return buffer.array().copyOf(buffer.position())
+        }
+    }
+    return buffer.array()
 }

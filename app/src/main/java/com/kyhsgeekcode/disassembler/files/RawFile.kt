@@ -7,7 +7,6 @@ class RawFile(
     filecontent: ByteArray?,
     private val deferredContentLoader: (() -> ByteArray)? = null
 ) : AbstractFile() {
-    private var contentLoaded = filecontent != null
     private val binaryContent = DeferredFileBackedBinaryContent(
         file = file,
         initialContent = filecontent,
@@ -18,15 +17,7 @@ class RawFile(
         path = file.path
     }
 
-    override fun getBinaryContents(): ByteArray {
-        if (!contentLoaded) {
-            fileContents = binaryContent.contents()
-            contentLoaded = true
-        }
-        return fileContents
-    }
+    override fun getBinaryContents(): ByteArray = binaryContent.contents()
 
-    override fun getBinaryLength(): Long {
-        return if (contentLoaded) fileContents.size.toLong() else binaryContent.length()
-    }
+    override fun getBinaryLength(): Long = binaryContent.length()
 }
