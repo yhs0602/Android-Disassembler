@@ -815,12 +815,13 @@ void loadSymbols(const elfio &reader, JNIEnv *env, jobject thiz) {
             long long rel_no = relocations.get_entries_num();
             if (rel_no > 0) {
                 for (long long i = 0; i < rel_no; ++i) {
-                    Elf64_Addr offset;
-                    Elf64_Addr symbolValue;
+                    // get_entry leaves some of these unset, such as calcValue on arm64.
+                    Elf64_Addr offset = 0;
+                    Elf64_Addr symbolValue = 0;
                     std::string symbolName;
-                    Elf_Word type;
-                    Elf_Sxword addend;
-                    Elf_Sxword calcValue;
+                    Elf_Word type = 0;
+                    Elf_Sxword addend = 0;
+                    Elf_Sxword calcValue = 0;
                     relocations.get_entry(static_cast<Elf_Xword>(i), offset,
                             symbolValue, symbolName, type, addend, calcValue);
                     jobject sym = env->NewObject(importSymbolClass, ctorImport);
@@ -846,7 +847,12 @@ JNIEXPORT void JNICALL
 Java_com_kyhsgeekcode_disassembler_files_ElfFile_loadBinary(JNIEnv *env, jobject thiz, jstring path) {
     elfio reader;
     const char *filename = env->GetStringUTFChars(path, NULL);
-    reader.load(filename);
+    bool loaded = reader.load(filename);
+    env->ReleaseStringUTFChars(path, filename);
+    if (!loaded) {
+        env->ThrowNew(env->FindClass("java/io/IOException"), "Failed to read the ELF file");
+        return;
+    }
     loadSymbols(reader, env, thiz);
 }
 }

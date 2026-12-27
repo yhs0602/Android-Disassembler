@@ -491,6 +491,7 @@ class ElfFile(file: File, filec: ByteArray) : AbstractFile() {
 //        }
 //    }
 
+    @Throws(IOException::class)
     external fun loadBinary(path: String?)
     fun addSymbol(symbol: Symbol) {
         symbol.analyze()
