@@ -144,7 +144,8 @@ class BinaryDisasmData(val file: AbstractFile, val handle: Int) : PreparedTabDat
         }
     }
 
-    fun jumpto(address: Long): Boolean {
+    fun jumpto(target: Long): Boolean {
+        val address = file.codeAddress(target)
         return if (isValidAddress(address)) {
             backstack.push(currentAddress.value)
             _currentAddress.value = address

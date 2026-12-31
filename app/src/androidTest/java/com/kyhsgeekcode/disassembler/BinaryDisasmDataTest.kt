@@ -16,6 +16,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
 
+private const val CS_ARCH_ARM = 0
 private const val CS_ARCH_ARM64 = 1
 private const val CS_ARCH_X86 = 3
 private const val CS_MODE_64 = 1 shl 3
@@ -63,6 +64,63 @@ class BinaryDisasmDataTest {
             assertEquals(itemCount, data.itemCount.value)
         }
     }
+
+    @Test
+    fun thumbAndArmFunctions_areDisassembledInTheirOwnMode() {
+        withDisassembly("elf/libthumb.so", CS_ARCH_ARM) { data ->
+            assertEquals(
+                listOf(
+                    "12e4 add.w", "12e8 adds", "12ea bx", // thumb_first
+                    "12ec add", "12f0 add", "12f4 bx", // arm_function
+                    "12f8 push", "12fa mov", "12fc blx", "1300 adds", "1302 pop", // thumb_calls_import
+                    "1304 push", "1308 mov", "130c bl", "1310 add", "1314 pop", // arm_calls_import
+                    "1318 rsb", "131c adds", "131e bx", // thumb_last
+                    "1320 str" // .plt, which is always ARM
+                ),
+                data.instructions(20)
+            )
+        }
+    }
+
+    @Test
+    fun loadMore_keepsTheThumbMode() {
+        withDisassembly("elf/libthumb.so", CS_ARCH_ARM) { data ->
+            data.loadMore(0, 0x12fa)
+
+            assertEquals(listOf("12fa mov", "12fc blx"), data.instructions(2))
+        }
+    }
+
+    @Test
+    fun jumpto_acceptsTheAddressesOfThumbSymbols() {
+        withDisassembly("elf/libthumb.so", CS_ARCH_ARM) { data ->
+            val symbol = data.file.exportSymbols.first { it.name == "thumb_calls_import" }
+            assertEquals(0x12f9L, symbol.st_value)
+
+            assertTrue(data.jumpto(symbol.st_value))
+
+            assertEquals(listOf("12f8 push", "12fa mov"), data.instructions(2))
+            assertEquals("thumb_calls_import", data.getItem(0).comments)
+        }
+    }
+
+    @Test
+    fun calls_showTheImportedFunctionOnArm() {
+        withDisassembly("elf/libthumb.so", CS_ARCH_ARM) { data ->
+            assertEquals(
+                listOf("12fc blx strlen@plt", "130c bl strlen@plt"),
+                data.callsToImports()
+            )
+        }
+    }
+
+    private fun BinaryDisasmData.instructions(count: Int): List<String> =
+        (0 until count).map { getItem(it) }.map { "${it.address} ${it.instruction}" }
+
+    private fun BinaryDisasmData.callsToImports(): List<String> =
+        (0 until itemCount.value).map { getItem(it) }
+            .filter { it.comments.endsWith("@plt") }
+            .map { "${it.address} ${it.instruction} ${it.comments}" }
 
     @Test
     fun disassembly_worksAfterAnotherOneIsClosed() {
@@ -118,15 +176,19 @@ class BinaryDisasmDataTest {
         assertTrue(parsedFile.toString().contains("File Size:"))
     }
 
-    private fun withDisassembly(block: (BinaryDisasmData) -> Unit) {
+    private fun withDisassembly(
+        asset: String = "elf/libsymbols.so",
+        architecture: Int = CS_ARCH_ARM64,
+        block: (BinaryDisasmData) -> Unit
+    ) {
         val library = cacheFile("disassembly.so")
-        InstrumentationRegistry.getInstrumentation().context.assets.open("elf/libsymbols.so").use { input ->
+        InstrumentationRegistry.getInstrumentation().context.assets.open(asset).use { input ->
             library.outputStream().use { input.copyTo(it) }
         }
         // MainActivity loads the native library.
         ActivityScenario.launch(MainActivity::class.java).use {
             AbstractFile.createInstance(library).use { file ->
-                val handle = MainActivity.Open(CS_ARCH_ARM64, 0)
+                val handle = MainActivity.Open(architecture, 0)
                 val data = BinaryDisasmData(file, handle)
                 runBlocking { data.prepare() }
                 block(data)

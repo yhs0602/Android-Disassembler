@@ -79,6 +79,13 @@ abstract class AbstractFile : Closeable {
     @JvmField
     var path = ""
 
+    /** Which code is Thumb code, or null if the file has none or it is unknown. */
+    open val thumbCode: ThumbCodeMap? = null
+
+    /** Returns where the code at [address] starts. On 32-bit ARM, the lowest bit only marks Thumb code. */
+    fun codeAddress(address: Long): Long =
+        if (machineType == MachineType.ARM) address.withoutThumbBit() else address
+
     open fun getBinaryContents(): ByteArray = fileContents
 
     /** The size of the file, which is known before its contents are loaded. */
