@@ -5,42 +5,43 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.tooling.preview.Preview
 
 
+/** Shows the selected item, and lets the user pick another one while [enabled]. */
 @Composable
-fun Spinner(
-    initialString: String,
-    list: List<String>,
-    selectedString: (String) -> Unit
+fun <T> Spinner(
+    selected: T,
+    items: List<T>,
+    onSelected: (T) -> Unit,
+    enabled: Boolean,
+    modifier: Modifier = Modifier
 ) {
-    var requestToOpen by remember { mutableStateOf(false) }
-    var currentString by remember { mutableStateOf(initialString) }
+    var isOpen by remember { mutableStateOf(false) }
     Column {
-        Text(text = currentString)
+        OutlinedButton(onClick = { isOpen = true }, enabled = enabled, modifier = modifier) {
+            Text(text = selected.toString())
+        }
         DropDownList(
-            requestToOpen = requestToOpen,
-            list = list,
-            request = {
-                requestToOpen = it
-            },
-            selectedString = { str ->
-                currentString = str
-                selectedString(str)
-            })
+            requestToOpen = isOpen,
+            list = items,
+            request = { isOpen = it },
+            onSelected = onSelected
+        )
     }
 }
 
 // https://gist.github.com/chethu/f078658ef88d138ea92ab773c7396b5d
 @Composable
-fun DropDownList(
+fun <T> DropDownList(
     requestToOpen: Boolean = false,
-    list: List<String>,
+    list: List<T>,
     request: (Boolean) -> Unit,
-    selectedString: (String) -> Unit
+    onSelected: (T) -> Unit
 ) {
     DropdownMenu(
         expanded = requestToOpen,
@@ -51,10 +52,10 @@ fun DropDownList(
                 modifier = Modifier.fillMaxWidth(),
                 onClick = {
                     request(false)
-                    selectedString(it)
+                    onSelected(it)
                 },
                 text = {
-                    Text(it, modifier = Modifier.wrapContentWidth())
+                    Text(it.toString(), modifier = Modifier.wrapContentWidth())
                 }
             )
         }

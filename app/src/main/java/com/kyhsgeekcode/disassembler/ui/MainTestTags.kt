@@ -13,4 +13,8 @@ object MainTestTags {
     const val BINARY_TAB_DISASSEMBLY = "binary_tab_disassembly"
     const val BINARY_TAB_STRING = "binary_tab_string"
     const val SAVE_DETAILS_BUTTON = "save_details_button"
+    const val SETUP_CODE_BASE_FIELD = "setup_code_base_field"
+    const val SETUP_ARCHITECTURE_LIST = "setup_architecture_list"
+    const val SETUP_OVERRIDE_BUTTON = "setup_override_button"
+    const val SETUP_FINISH_BUTTON = "setup_finish_button"
 }

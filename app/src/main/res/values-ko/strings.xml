@@ -44,6 +44,10 @@
     <string name="architecture">아키텍처</string>
     <string name="finish_setup">설정 완료</string>
     <string name="override_autosetup">오버라이드</string>
+    <string name="loading">불러오는 중…</string>
+    <string name="setup_invalid_address">모든 칸에 16진수를 입력하세요.</string>
+    <string name="setup_invalid_code_section">코드 섹션은 파일 안에서 시작하고, 시작 위치보다 뒤에서 끝나야 합니다.</string>
+    <string name="disassembly_unsupported">이 아키텍처는 디스어셈블할 수 없습니다. Overview 탭의 오버라이드에서 다른 아키텍처를 선택하세요.</string>
     <string name="show_details">상세 정보 표시</string>
     <string name="save_details_to_file">상세 정보 저장</string>
     <string name="details_saved">상세 정보를 저장했습니다</string>

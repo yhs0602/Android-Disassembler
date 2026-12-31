@@ -1,10 +1,14 @@
 package com.kyhsgeekcode.disassembler.ui.tabs
 
+import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -13,19 +17,18 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.kyhsgeekcode.disassembler.R
 import com.kyhsgeekcode.disassembler.files.AbstractFile
+import com.kyhsgeekcode.disassembler.models.Architecture
+import com.kyhsgeekcode.disassembler.ui.MainTestTags
 import com.kyhsgeekcode.disassembler.ui.components.HexTextField
 import com.kyhsgeekcode.disassembler.ui.components.Spinner
 import nl.lxtreme.binutils.elf.MachineType
-import java.util.Arrays
 
-
-private val spinnerItems =
-    Arrays.toString(MachineType::class.java.enumConstants).replace("^.|.$".toRegex(), "")
-        .split(", ")
+private val supportedMachineTypes = MachineType.values().filter(Architecture::isSupported)
 
 class BinaryOverviewViewModel {
 //    val parsedFile: ParsedFile
@@ -58,74 +61,128 @@ fun requiresDisassemblyReload(
     return previous != current
 }
 
+/** What the user typed. The numbers are hexadecimal. */
+data class BinaryManualSetupInput(
+    val codeSectionBase: String,
+    val codeSectionLimit: String,
+    val entryPoint: String,
+    val codeVirtAddr: String,
+    val machineType: MachineType
+) {
+    /** @param fileLength the size of the file that is set up */
+    fun toConfig(fileLength: Long): BinaryManualSetupResult {
+        val config = BinaryManualSetupConfig(
+            codeSectionBase = codeSectionBase.toAddressOrNull() ?: return invalidAddress,
+            codeSectionLimit = codeSectionLimit.toAddressOrNull() ?: return invalidAddress,
+            entryPoint = entryPoint.toAddressOrNull() ?: return invalidAddress,
+            codeVirtAddr = codeVirtAddr.toAddressOrNull() ?: return invalidAddress,
+            machineType = machineType
+        )
+        if (config.codeSectionBase !in 0 until fileLength ||
+            config.codeSectionLimit < config.codeSectionBase
+        ) {
+            return BinaryManualSetupResult.Invalid(R.string.setup_invalid_code_section)
+        }
+        return BinaryManualSetupResult.Valid(config)
+    }
+
+    // Addresses can use all 64 bits, such as those of kernel modules.
+    private fun String.toAddressOrNull(): Long? = toULongOrNull(16)?.toLong()
+
+    companion object {
+        private val invalidAddress =
+            BinaryManualSetupResult.Invalid(R.string.setup_invalid_address)
+
+        fun from(config: BinaryManualSetupConfig) = BinaryManualSetupInput(
+            codeSectionBase = java.lang.Long.toHexString(config.codeSectionBase),
+            codeSectionLimit = java.lang.Long.toHexString(config.codeSectionLimit),
+            entryPoint = java.lang.Long.toHexString(config.entryPoint),
+            codeVirtAddr = java.lang.Long.toHexString(config.codeVirtAddr),
+            machineType = config.machineType
+        )
+    }
+}
+
+sealed class BinaryManualSetupResult {
+    data class Valid(val config: BinaryManualSetupConfig) : BinaryManualSetupResult()
+    data class Invalid(@StringRes val message: Int) : BinaryManualSetupResult()
+}
+
 @Composable
 fun BinaryOverviewTabContent(data: BinaryTabData, parsedFile: AbstractFile) {
     var isEnabled by remember { mutableStateOf(false) }
-    var codeSectionBase by remember { mutableStateOf(parsedFile.codeSectionBase) }
-    var codeSectionLimit by remember { mutableStateOf(parsedFile.codeSectionLimit) }
-    var entryPoint by remember { mutableStateOf(parsedFile.entryPoint) }
-    var codeVirtAddr by remember { mutableStateOf(parsedFile.codeVirtAddr) }
-    var machineType by remember { mutableStateOf(parsedFile.machineType) }
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(10.dp)) {
+    var input by remember {
+        mutableStateOf(BinaryManualSetupInput.from(BinaryManualSetupConfig.from(parsedFile)))
+    }
+    var errorMessage by remember { mutableStateOf<Int?>(null) }
+    Column(
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+        modifier = Modifier
+            .verticalScroll(rememberScrollState())
+            .padding(10.dp)
+    ) {
         BinaryOverviewDataRow(
             stringResource(id = R.string.FoffsCS),
-            codeSectionBase.toString(16),
-            onValueChange = {
-                codeSectionBase = it.toLong(16)
-            },
-            isEnabled
+            input.codeSectionBase,
+            onValueChange = { input = input.copy(codeSectionBase = it) },
+            isEnabled,
+            Modifier.testTag(MainTestTags.SETUP_CODE_BASE_FIELD)
         )
         BinaryOverviewDataRow(
             stringResource(id = R.string.FoffsCSEd),
-            codeSectionLimit.toString(16),
-            onValueChange = {
-                codeSectionLimit = it.toLong(16)
-            },
+            input.codeSectionLimit,
+            onValueChange = { input = input.copy(codeSectionLimit = it) },
             isEnabled
         )
         BinaryOverviewDataRow(
             stringResource(id = R.string.VAofEP),
-            entryPoint.toString(16),
-            onValueChange = {
-                entryPoint = it.toLong(16)
-            },
+            input.entryPoint,
+            onValueChange = { input = input.copy(entryPoint = it) },
             isEnabled
         )
         BinaryOverviewDataRow(
             stringResource(id = R.string.VAofCS),
-            codeVirtAddr.toString(16),
-            onValueChange = {
-                codeVirtAddr = it.toLong(16)
-            },
+            input.codeVirtAddr,
+            onValueChange = { input = input.copy(codeVirtAddr = it) },
             isEnabled
         )
-        Row {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
             Text(stringResource(id = R.string.architecture))
-            Spinner(initialString = machineType.toString(), list = spinnerItems) {
-                machineType = MachineType.valueOf(it)
-            }
+            Spinner(
+                selected = input.machineType,
+                items = supportedMachineTypes,
+                onSelected = { input = input.copy(machineType = it) },
+                enabled = isEnabled,
+                modifier = Modifier.testTag(MainTestTags.SETUP_ARCHITECTURE_LIST)
+            )
         }
-        Button(onClick = {
-            if (codeSectionBase > codeSectionLimit) throw Exception("CS base<0")
-            if (codeSectionLimit < 0) throw Exception("CS limit<0")
-            if (entryPoint > codeSectionLimit - codeSectionBase || entryPoint < 0) throw Exception(
-                "Entry point out of code section!"
-            )
-            if (codeVirtAddr < 0) throw Exception("Virtual address<0")
-            data.applyManualSetup(
-                BinaryManualSetupConfig(
-                    codeSectionBase = codeSectionBase,
-                    codeSectionLimit = codeSectionLimit,
-                    entryPoint = entryPoint,
-                    codeVirtAddr = codeVirtAddr,
-                    machineType = machineType
-                )
-            )
-            isEnabled = false
-        }, enabled = isEnabled) {
+        errorMessage?.let {
+            Text(stringResource(it), color = MaterialTheme.colorScheme.error)
+        }
+        Button(
+            onClick = {
+                when (val result = input.toConfig(parsedFile.getBinaryLength())) {
+                    is BinaryManualSetupResult.Invalid -> errorMessage = result.message
+                    is BinaryManualSetupResult.Valid -> {
+                        data.applyManualSetup(result.config)
+                        errorMessage = null
+                        isEnabled = false
+                    }
+                }
+            },
+            enabled = isEnabled,
+            modifier = Modifier.testTag(MainTestTags.SETUP_FINISH_BUTTON)
+        ) {
             Text(stringResource(R.string.finish_setup))
         }
-        Button(onClick = { isEnabled = true }, enabled = !isEnabled) {
+        Button(
+            onClick = { isEnabled = true },
+            enabled = !isEnabled,
+            modifier = Modifier.testTag(MainTestTags.SETUP_OVERRIDE_BUTTON)
+        ) {
             Text(stringResource(R.string.override_autosetup))
         }
     }
@@ -136,13 +193,19 @@ private fun BinaryOverviewDataRow(
     caption: String,
     data: String,
     onValueChange: (String) -> Unit,
-    enabled: Boolean
+    enabled: Boolean,
+    fieldModifier: Modifier = Modifier
 ) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         Text(caption)
-        HexTextField(value = data, onValueChange = onValueChange, enabled = enabled)
+        HexTextField(
+            value = data,
+            onValueChange = onValueChange,
+            enabled = enabled,
+            modifier = fieldModifier
+        )
     }
 }

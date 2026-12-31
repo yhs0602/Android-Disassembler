@@ -67,6 +67,10 @@
     <string name="architecture">Architecture:</string>
     <string name="finish_setup">Finish Setup</string>
     <string name="override_autosetup">Override autosetup</string>
+    <string name="loading">Loading…</string>
+    <string name="setup_invalid_address">Enter a hexadecimal number in every field.</string>
+    <string name="setup_invalid_code_section">The code section must start inside the file and end after its start.</string>
+    <string name="disassembly_unsupported">This architecture cannot be disassembled. Choose another one with Override autosetup in the Overview tab.</string>
     <string name="show_details">Show details</string>
     <string name="save_details_to_file">Save Details to file</string>
     <string name="details_saved">Details saved</string>

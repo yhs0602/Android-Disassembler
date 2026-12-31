@@ -14,13 +14,13 @@ import com.kyhsgeekcode.disassembler.ui.FileDrawerTreeItem
 import com.kyhsgeekcode.disassembler.ui.MainTestTags
 import com.kyhsgeekcode.disassembler.viewmodel.MainViewModel
 
-/** Makes the system file picker return a real ELF library called [displayName]. */
-fun stubSampleLibraryImport(displayName: String) {
+/** Makes the system file picker return a real ELF library called [displayName], changed by [edit]. */
+fun stubSampleLibraryImport(displayName: String, edit: (ByteArray) -> Unit = {}) {
     intending(hasAction(Intent.ACTION_OPEN_DOCUMENT)).respondWith(
         createOpenDocumentResult(
             displayName = displayName,
             content = InstrumentationRegistry.getInstrumentation().context.assets
-                .open("elf/libsymbols.so").use { it.readBytes() }
+                .open("elf/libsymbols.so").use { it.readBytes() }.also(edit)
         )
     )
 }

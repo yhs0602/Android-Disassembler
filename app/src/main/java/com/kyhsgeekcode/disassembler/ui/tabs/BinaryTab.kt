@@ -84,14 +84,19 @@ class BinaryTabData(val data: TabKind.Binary, val viewModelScope: CoroutineScope
     private val _parsedFile = MutableStateFlow<DataResult<AbstractFile>>(DataResult.Loading())
     val parsedFile = _parsedFile as StateFlow<DataResult<AbstractFile>>
 
-    lateinit var disasmData: BinaryDisasmData
-        private set
+    private val _disassembly =
+        MutableStateFlow<DataResult<BinaryDisasmData>>(DataResult.Loading())
+    val disassembly = _disassembly as StateFlow<DataResult<BinaryDisasmData>>
+
+    /** The disassembly, or null if it is not ready or the architecture is not supported. */
+    val disasmData: BinaryDisasmData?
+        get() = (disassembly.value as? DataResult.Success)?.data
 
     override suspend fun prepare() {
         val abstractFile =
             AbstractFile.createInstance(ProjectDataStorage.resolveToRead(data.relPath)!!)
         _parsedFile.value = DataResult.Success(abstractFile)
-        disasmData = createPreparedDisasmData(abstractFile)
+        openDisassembly(abstractFile)
     }
 
     fun applyManualSetup(config: BinaryManualSetupConfig) {
@@ -110,29 +115,23 @@ class BinaryTabData(val data: TabKind.Binary, val viewModelScope: CoroutineScope
         }
 
         viewModelScope.launch {
-            if (::disasmData.isInitialized) {
-                MainActivity.Finalize(disasmData.handle)
-            }
-            disasmData = createPreparedDisasmData(parsedFile)
+            openDisassembly(parsedFile)
         }
     }
 
-    private suspend fun createPreparedDisasmData(file: AbstractFile): BinaryDisasmData {
-        val type = file.machineType
-        val archs = Architecture.getArchitecture(type)
-        val arch = archs[0]
-        var mode = 0
-        if (archs.size >= 2) {
-            mode = archs[1]
-        }
-        if (arch == Architecture.CS_ARCH_MAX || arch == Architecture.CS_ARCH_ALL) {
-            throw Exception("No such arch!")
-        } else {
-            Timber.d("OK arch")
-        }
+    private suspend fun openDisassembly(file: AbstractFile) {
+        val previous = disasmData
+        _disassembly.value = createDisasmData(file)
+            ?.let { DataResult.Success(it.apply { prepare() }) }
+            ?: DataResult.Failure(UnsupportedOperationException("Unsupported: ${file.machineType}"))
+        previous?.let { MainActivity.Finalize(it.handle) }
+    }
 
-        val handle = MainActivity.Open(arch, mode)
-        return BinaryDisasmData(file, handle).also { it.prepare() }
+    private fun createDisasmData(file: AbstractFile): BinaryDisasmData? {
+        if (!Architecture.isSupported(file.machineType)) return null
+        val archs = Architecture.getArchitecture(file.machineType)
+        val handle = MainActivity.Open(archs[0], archs.getOrElse(1) { 0 })
+        return if (handle >= 0) BinaryDisasmData(file, handle) else null
     }
 
     inline fun <reified T : BinaryTabKind> setCurrentTab() {
@@ -165,9 +164,7 @@ class BinaryTabData(val data: TabKind.Binary, val viewModelScope: CoroutineScope
                 val target = inputJumpTarget()
                 jumpTarget = CompletableDeferred()
                 setCurrentTab<BinaryTabKind.BinaryDisasm>()
-                val addr = addrOrFromSymbol(target)
-                val result = disasmData.jumpto(addr)
-                if (!result) {
+                if (disasmData?.jumpto(addrOrFromSymbol(target)) != true) {
                     Timber.d("Invalid address $target")
                 }
             } catch (e: UserCanceledException) {
@@ -179,7 +176,7 @@ class BinaryTabData(val data: TabKind.Binary, val viewModelScope: CoroutineScope
 
     private fun addrOrFromSymbol(jumpTarget: String): Long {
         return kotlin.runCatching { jumpTarget.toLong(16) }.getOrNull()
-            ?: disasmData.file.exportSymbols.find {
+            ?: disasmData?.file?.exportSymbols?.find {
                 it.name == jumpTarget || it.demangled == jumpTarget
             }?.st_value ?: 0L
     }
@@ -253,12 +250,17 @@ private fun binaryTabTestTag(tabKind: BinaryTabKind): String {
 @Composable
 fun BinaryTabContent(state: Int, data: BinaryTabData, viewModel: MainViewModel) {
     val theTab = data.openedTabs.value[state]
-    val parsedFileValue = data.parsedFile.value
+    val parsedFileValue = data.parsedFile.collectAsState().value
+    val disassembly = data.disassembly.collectAsState()
     val isShowJumpToDialog = data.showJumpToDialog.collectAsState()
     val isShowChooseColumnDialog = data.showChooseColumnDialog.collectAsState()
     if (parsedFileValue is DataResult.Success) {
         when (val tabKind = theTab.tabKind) {
-            is BinaryTabKind.BinaryDisasm -> BinaryDisasmTabContent(data.disasmData, data)
+            is BinaryTabKind.BinaryDisasm -> when (val disassembly = disassembly.value) {
+                is DataResult.Success -> BinaryDisasmTabContent(disassembly.data, data)
+                is DataResult.Failure -> Text(stringResource(R.string.disassembly_unsupported))
+                is DataResult.Loading -> Text(stringResource(R.string.loading))
+            }
             is BinaryTabKind.BinaryDetail -> BinaryDetailTabContent(data = parsedFileValue.data)
             is BinaryTabKind.BinaryExportSymbol -> BinaryExportSymbolTabContent(
                 parsedFileValue.data,
@@ -291,11 +293,12 @@ fun BinaryTabContent(state: Int, data: BinaryTabData, viewModel: MainViewModel) 
             )
         }
 
-        if (isShowChooseColumnDialog.value) {
+        val showColumns = (disassembly.value as? DataResult.Success)?.data?.showColumns
+        if (isShowChooseColumnDialog.value && showColumns != null) {
             MultiCheckBoxDialog(
                 title = "Choose columns",
                 description = "Choose columns to show",
-                list = data.disasmData.showColumns,
+                list = showColumns,
                 labels = listOf(
                     stringResource(id = R.string.address),
                     stringResource(id = R.string.size),
@@ -305,7 +308,7 @@ fun BinaryTabContent(state: Int, data: BinaryTabData, viewModel: MainViewModel) 
                     stringResource(id = R.string.operands),
                     stringResource(id = R.string.comment)
                 ),
-                onCheckChanged = { index, value -> data.disasmData.showColumns[index] = value },
+                onCheckChanged = { index, value -> showColumns[index] = value },
                 onConfirm = {
                     data.onChooseColumnDone()
                 }, onDismissRequest = { data.onChooseColumnDone() })

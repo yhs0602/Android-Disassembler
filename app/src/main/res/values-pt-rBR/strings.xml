@@ -59,6 +59,10 @@
     <string name="architecture">Arquitetura:</string>
     <string name="finish_setup">Concluir configuração</string>
     <string name="override_autosetup">Substituir configuração automática</string>
+    <string name="loading">Carregando…</string>
+    <string name="setup_invalid_address">Digite um número hexadecimal em todos os campos.</string>
+    <string name="setup_invalid_code_section">A seção de código deve começar dentro do arquivo e terminar depois do início.</string>
+    <string name="disassembly_unsupported">Esta arquitetura não pode ser desmontada. Escolha outra em Substituir configuração automática na aba Overview.</string>
     <string name="show_details">Mostrar detalhes</string>
     <string name="save_details_to_file">Salvar detalhes em arquivo</string>
     <string name="details_saved">Detalhes salvos</string>
