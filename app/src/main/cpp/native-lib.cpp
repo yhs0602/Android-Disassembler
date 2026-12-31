@@ -33,14 +33,44 @@ using namespace std;
 
 //#define CODE "\xED\xFF\xFF\xEB\x04\xe0\x2d\xe5\x00\x00\x00\x00\xe0\x83\x22\xe5\xf1\x02\x03\x0e\x00\x00\xa0\xe3\x02\x30\xc1\xe7\x00\x00\x53\xe3\x00\x02\x01\xf1\x05\x40\xd0\xe8\xf4\x80\x00\x00"
 
+#include <mutex>
 #include <vector>
-vector<csh> handles;
+
+struct Disassembler {
+    csh handle;
+    int arch;
+};
+
+// Java code refers to a disassembler by its index, so entries are never removed.
+static vector<Disassembler> disassemblers;
+// Files are opened on background threads.
+static mutex disassemblersMutex;
+
+static int addDisassembler(const Disassembler &disassembler) {
+    lock_guard<mutex> lock(disassemblersMutex);
+    disassemblers.push_back(disassembler);
+    return (int) disassemblers.size() - 1;
+}
+
+/** Returns a disassembler without a handle if it is closed or does not exist. */
+static Disassembler getDisassembler(int index) {
+    lock_guard<mutex> lock(disassemblersMutex);
+    if (index < 0 || (size_t) index >= disassemblers.size()) return {0, 0};
+    return disassemblers[index];
+}
+
+/** Returns the handle to close, or 0 if it is closed already. */
+static csh removeDisassembler(int index) {
+    lock_guard<mutex> lock(disassemblersMutex);
+    if (index < 0 || (size_t) index >= disassemblers.size()) return 0;
+    csh handle = disassemblers[index].handle;
+    disassemblers[index].handle = 0;
+    return handle;
+}
 
 extern "C" {
 //csh handle;
 const char *errmsg(cs_err e);
-
-int arch = CS_ARCH_ARM;
 
 static void print_insn_detail(jint handle, string &buf, cs_insn *ins);
 
@@ -88,7 +118,6 @@ Java_com_kyhsgeekcode_disassembler_MainActivity_Init(JNIEnv *env, jobject thiz) 
     mem.vsnprintf = vsnprintf;
     mem.realloc = realloc;
     cs_option(NULL, CS_OPT_MEM, (size_t) &mem);
-    handles.clear();
 //    handle = 0;
     return 0;
 }
@@ -99,32 +128,26 @@ Java_com_kyhsgeekcode_disassembler_MainActivity_Init(JNIEnv *env, jobject thiz) 
  * @param thiz
  * @param arch1
  * @param mode
- * @return cs_handle index
+ * @return cs_handle index, or -1 if the architecture or the mode is not supported
  */
 JNIEXPORT jint JNICALL
 Java_com_kyhsgeekcode_disassembler_MainActivity_Open(JNIEnv *env, jclass thiz, jint arch1,
                                                      jint mode) {
-    cs_err e;
     csh handle = 0;
-    cs_close(&handle);
-    if ((e = cs_open((cs_arch) arch1, (cs_mode) mode, &handle)) != CS_ERR_OK) {
-        return /* env->NewStringUTF(errmsg(e));*/e;
+    if (cs_open((cs_arch) arch1, (cs_mode) mode, &handle) != CS_ERR_OK) {
+        return -1;
     }
     cs_option(handle, CS_OPT_DETAIL, CS_OPT_ON);
     // turn on SKIPDATA mode
     cs_option(handle, CS_OPT_SKIPDATA, CS_OPT_ON);
-    arch = arch1;
-    handles.push_back(handle);
-    return handles.size()-1;
+    return addDisassembler({handle, arch1});
 }
 JNIEXPORT void JNICALL
 Java_com_kyhsgeekcode_disassembler_MainActivity_Finalize(JNIEnv *env, jclass thiz, jint handleIndex) {
-    csh handle = handles[handleIndex];
-    cs_close(&handle);
-    handle = 0;
-    vector<csh>::iterator it = handles.begin();
-    advance(it, (size_t)handleIndex);
-    handles.erase(it);
+    csh handle = removeDisassembler(handleIndex);
+    if (handle != 0) {
+        cs_close(&handle);
+    }
 }
 
 struct platform {
@@ -151,10 +174,7 @@ JNIEXPORT jint JNICALL
 Java_com_kyhsgeekcode_disassembler_DisasmIterator_CSoption(JNIEnv *env, jobject thiz, jint handleIndex,
                                                            jint arg1,
                                                            jint arg2) {
-    if (arg1 == CS_OPT_MODE) {
-        arch = arg2;
-    }
-    csh handle = handles[handleIndex];
+    csh handle = getDisassembler(handleIndex).handle;
     return (int) cs_option(handle, (cs_opt_type) arg1, arg2);
 }
 
@@ -204,7 +224,12 @@ Java_com_kyhsgeekcode_disassembler_DisasmIterator_getSome(JNIEnv *env, jobject t
                                                           jlong size, jlong virtaddr,
                                                           jint count/*, jobject arr*/) {
 
-    csh handle = handles[handleIndex];
+    const Disassembler disassembler = getDisassembler(handleIndex);
+    const csh handle = disassembler.handle;
+    const int arch = disassembler.arch;
+    if (handle == 0) {
+        return 0;
+    }
 
     int bytelen = env->GetArrayLength(bytes);
     jbyte *byte_buf;

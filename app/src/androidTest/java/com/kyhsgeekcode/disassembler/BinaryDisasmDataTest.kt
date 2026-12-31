@@ -17,6 +17,8 @@ import org.junit.runner.RunWith
 import java.io.File
 
 private const val CS_ARCH_ARM64 = 1
+private const val CS_ARCH_X86 = 3
+private const val CS_MODE_64 = 1 shl 3
 
 @RunWith(AndroidJUnit4::class)
 class BinaryDisasmDataTest {
@@ -61,6 +63,48 @@ class BinaryDisasmDataTest {
             assertEquals(itemCount, data.itemCount.value)
         }
     }
+
+    @Test
+    fun disassembly_worksAfterAnotherOneIsClosed() {
+        val other = MainActivity.Open(CS_ARCH_ARM64, 0)
+        withDisassembly { data ->
+            MainActivity.Finalize(other)
+
+            assertTrue(data.jumpto(data.file.codeVirtAddr + 8))
+            assertTrue(data.itemCount.value > 0)
+        }
+    }
+
+    @Test
+    fun disassembly_worksAfterTheActivityIsRecreated() {
+        withDisassembly { data ->
+            ActivityScenario.launch(MainActivity::class.java).use { it.recreate() }
+
+            assertTrue(data.jumpto(data.file.codeVirtAddr + 8))
+            assertTrue(data.itemCount.value > 0)
+        }
+    }
+
+    @Test
+    fun jumpTargets_areRightWhileAnotherArchitectureIsOpen() {
+        withDisassembly { data ->
+            val targets = data.jumpTargets()
+            assertTrue(targets.any { it != 0L })
+
+            MainActivity.Open(CS_ARCH_X86, CS_MODE_64)
+            data.jumpto(data.file.codeVirtAddr)
+
+            assertEquals(targets, data.jumpTargets())
+        }
+    }
+
+    @Test
+    fun open_reportsUnsupportedModes() {
+        assertEquals(-1, MainActivity.Open(CS_ARCH_ARM64, CS_MODE_64))
+    }
+
+    private fun BinaryDisasmData.jumpTargets(): List<Long> =
+        (0 until itemCount.value).map { getItem(it).disasmResult.jumpOffset }
 
     @Test
     fun createInstance_opensCorruptPeAsRawFile() {
