@@ -66,7 +66,8 @@ class ProjectManagerTest {
     fun `isProjectOf compares projects without a copy by source path`(@TempDir root: File) {
         val project = root.resolve("project").apply { resolve("original").mkdirs() }
         val source = root.resolve("app.so")
-        assertEquals(true, isProjectOf(project, source, copied = false))
+        // Without the project info, it is unknown which file it belongs to.
+        assertEquals(false, isProjectOf(project, source, copied = false))
 
         importedProjectInfoFile(project).writeText(Json.encodeToString(projectModelFor(source.path)))
 
