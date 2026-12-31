@@ -114,6 +114,13 @@ class BinaryDisasmDataTest {
         }
     }
 
+    @Test
+    fun calls_showTheImportedFunctionOnArm64() {
+        withDisassembly { data ->
+            assertTrue(data.callsToImports().any { it.endsWith("bl strlen@plt") })
+        }
+    }
+
     private fun BinaryDisasmData.instructions(count: Int): List<String> =
         (0 until count).map { getItem(it) }.map { "${it.address} ${it.instruction}" }
 
