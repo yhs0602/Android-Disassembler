@@ -60,6 +60,9 @@
     <string name="finish_setup">Concluir configuração</string>
     <string name="override_autosetup">Substituir configuração automática</string>
     <string name="loading">Carregando…</string>
+    <string name="file_open_failed">Não foi possível abrir o arquivo.</string>
+    <string name="file_too_large">Este arquivo é grande demais para ser aberto neste dispositivo.</string>
+    <string name="opening_file">Abrindo o arquivo…</string>
     <string name="setup_invalid_address">Digite um número hexadecimal em todos os campos.</string>
     <string name="setup_invalid_code_section">A seção de código deve começar dentro do arquivo e terminar depois do início.</string>
     <string name="disassembly_unsupported">Esta arquitetura não pode ser desmontada. Escolha outra em Substituir configuração automática na aba Overview.</string>

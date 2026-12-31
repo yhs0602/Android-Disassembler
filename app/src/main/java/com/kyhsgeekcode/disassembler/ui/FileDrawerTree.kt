@@ -126,6 +126,8 @@ class FileDrawerTreeItem : TreeNode<FileDrawerTreeItem> {
         get() = !inopenables.contains(type)
 
     companion object {
+        private val extractionLock = Any()
+
         private val expandables = setOf(
             DrawerItemType.APK,
             DrawerItemType.ARCHIVE,
@@ -150,7 +152,11 @@ class FileDrawerTreeItem : TreeNode<FileDrawerTreeItem> {
         )
     }
 
-    override fun getChildren(): List<FileDrawerTreeItem> {
+    // An archive can be collapsed and expanded again while it is still being extracted.
+    override fun getChildren(): List<FileDrawerTreeItem> =
+        synchronized(extractionLock) { loadChildren() }
+
+    private fun loadChildren(): List<FileDrawerTreeItem> {
         val items: MutableList<FileDrawerTreeItem> = ArrayList()
         // Moved From MainActivity.java
 //        Toast.makeText(context, item.caption, Toast.LENGTH_SHORT).show()

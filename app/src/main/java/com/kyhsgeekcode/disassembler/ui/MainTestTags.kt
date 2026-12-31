@@ -17,4 +17,5 @@ object MainTestTags {
     const val SETUP_ARCHITECTURE_LIST = "setup_architecture_list"
     const val SETUP_OVERRIDE_BUTTON = "setup_override_button"
     const val SETUP_FINISH_BUTTON = "setup_finish_button"
+    const val OPENING_PROJECT_DIALOG = "opening_project_dialog"
 }

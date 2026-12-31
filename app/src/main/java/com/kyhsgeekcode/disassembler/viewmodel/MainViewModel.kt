@@ -33,11 +33,12 @@ import com.kyhsgeekcode.disassembler.ui.tabs.*
 import com.kyhsgeekcode.filechooser.model.FileItem
 import com.kyhsgeekcode.filechooser.model.FileItemApp
 import com.kyhsgeekcode.filechooser.NewFileChooserActivity
-import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import timber.log.Timber
 import java.io.File
@@ -77,20 +78,15 @@ sealed class ShowSearchForStringsDialog {
 }
 
 class MainViewModel(application: Application) : AndroidViewModel(application) {
-    sealed class Event {
-        object NavigateToSettings : Event()
-        data class StartProgress(val dummy: Unit = Unit) : Event()
-        data class FinishProgress(val dummy: Unit = Unit) : Event()
-        data class AlertError(val text: String) : Event()
+    /** Whether a file is being copied or extracted into a project. */
+    private val _isOpeningProject = MutableStateFlow(false)
+    val isOpeningProject = _isOpeningProject as StateFlow<Boolean>
 
-        data class ShowSnackBar(val text: String) : Event()
+    private val _hasFailedToOpenProject = MutableStateFlow(false)
+    val hasFailedToOpenProject = _hasFailedToOpenProject as StateFlow<Boolean>
 
-        data class ShowToast(val text: String) : Event()
-    }
-
-
-    private val eventChannel = Channel<Event>(Channel.BUFFERED)
-    val eventsFlow = eventChannel.receiveAsFlow()
+    /** [ProjectManager] can only open one project at a time. */
+    private val openProjectMutex = Mutex()
 
     private val _currentTabIndex = MutableStateFlow(0)
     val currentTabIndex = _currentTabIndex as StateFlow<Int>
@@ -177,87 +173,69 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private fun openExistingProject(projectInfoFile: File) {
-        viewModelScope.launch {
-            eventChannel.send(Event.StartProgress())
-            try {
-                val project = withContext(Dispatchers.IO) {
-                    ProjectManager.openProject(projectInfoFile.absolutePath)
-                }
-                applyOpenedProject(project)
-            } catch (e: Exception) {
-                eventChannel.send(Event.AlertError("Failed to open project"))
-            }
-            eventChannel.send(Event.FinishProgress())
-        }
+        openProjectInBackground { ProjectManager.openProject(projectInfoFile.absolutePath) }
     }
 
     private fun importProjectArchive(archiveFile: File) {
-        viewModelScope.launch {
-            eventChannel.send(Event.StartProgress())
-            try {
-                val project = withContext(Dispatchers.IO) {
-                    ProjectManager.import(archiveFile)
-                }
-                applyOpenedProject(project)
-            } catch (e: Exception) {
-                eventChannel.send(Event.AlertError("Failed to import project"))
-            }
-            eventChannel.send(Event.FinishProgress())
-        }
+        openProjectInBackground { ProjectManager.import(archiveFile) }
     }
 
     private fun onSelectUri(uri: Uri, displayName: String? = null) {
         if (uri.scheme == "content") {
-            try {
-                val app = getApplication<Application>()
-                app.contentResolver.openInputStream(uri).use { inStream ->
-                    requireNotNull(inStream) { "Failed to open content URI: $uri" }
-                    val fileName = resolveImportedFileName(app, uri, displayName)
-                    val file = resolveImportedDestinationFile(
-                        app.filesDir.resolve("imports"),
-                        fileName
-                    )
-                    file.parentFile?.mkdirs()
-                    file.outputStream().use { fileOut ->
-                        inStream.copyTo(fileOut)
-                    }
-                    val project = when (
-                        val action = determineImportedUriAction(file, uri.toString())
-                    ) {
-                        is ImportedUriAction.CreateProject -> ProjectManager.newProject(
-                            action.importedFile,
-                            ProjectType.UNKNOWN,
-                            action.importedFile.name,
-                            true,
-                            action.sourceDescriptor
-                        )
+            openProjectInBackground { importUri(uri, displayName) }
+        }
+    }
 
-                        is ImportedUriAction.ImportProjectArchive -> ProjectManager.import(action.archiveFile)
-                    }
-                    applyOpenedProject(project)
-                }
-            } catch (e: Exception) {
-                viewModelScope.launch {
-                    eventChannel.send(Event.FinishProgress())
-                    eventChannel.send(Event.AlertError("Failed to create project"))
-                }
+    private fun importUri(uri: Uri, displayName: String?): ProjectModel {
+        val app = getApplication<Application>()
+        val file = resolveImportedDestinationFile(
+            app.filesDir.resolve("imports"),
+            resolveImportedFileName(app, uri, displayName)
+        )
+        app.contentResolver.openInputStream(uri).use { inStream ->
+            requireNotNull(inStream) { "Failed to open content URI: $uri" }
+            file.parentFile?.mkdirs()
+            file.outputStream().use { fileOut ->
+                inStream.copyTo(fileOut)
             }
+        }
+        return when (val action = determineImportedUriAction(file, uri.toString())) {
+            is ImportedUriAction.CreateProject -> ProjectManager.newProject(
+                action.importedFile,
+                ProjectType.UNKNOWN,
+                action.importedFile.name,
+                true,
+                action.sourceDescriptor
+            )
+
+            is ImportedUriAction.ImportProjectArchive -> ProjectManager.import(action.archiveFile)
         }
     }
 
     fun onCopy(copy: Boolean) {
         _askCopy.value = false
-        CoroutineScope(Dispatchers.Main).launch {
-            eventChannel.send(Event.StartProgress())
-            try {
-                val project = withContext(Dispatchers.IO) {
-                    onClickCopyDialog(copy)
+        openProjectInBackground { onClickCopyDialog(copy) }
+    }
+
+    fun dismissOpenProjectFailure() {
+        _hasFailedToOpenProject.value = false
+    }
+
+    private fun openProjectInBackground(open: () -> ProjectModel) {
+        viewModelScope.launch {
+            openProjectMutex.withLock {
+                _isOpeningProject.value = true
+                try {
+                    applyOpenedProject(withContext(Dispatchers.IO) { open() })
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Timber.e(e, "Failed to open a project")
+                    _hasFailedToOpenProject.value = true
+                } finally {
+                    _isOpeningProject.value = false
                 }
-                applyOpenedProject(project)
-            } catch (e: Exception) {
-                eventChannel.send(Event.AlertError("Failed to create project"))
             }
-            eventChannel.send(Event.FinishProgress())
         }
     }
 
@@ -326,10 +304,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             is TabKind.Hex -> HexTabData(tabKind)
             is TabKind.Log -> TODO()
         }
-        viewModelScope.launch {
-            data.prepare()
-        }
         tabDataMap[tabData] = data
+        viewModelScope.launch {
+            try {
+                withContext(Dispatchers.IO) { data.prepare() }
+            } catch (e: Exception) {
+                // The file can be gone if the tab or its project was closed in the meantime.
+                if (tabDataMap[tabData] === data) throw e
+            }
+        }
     }
 
     fun <T : PreparedTabData> getTabData(key: TabData): T {

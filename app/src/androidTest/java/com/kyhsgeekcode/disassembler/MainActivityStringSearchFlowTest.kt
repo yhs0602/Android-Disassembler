@@ -71,7 +71,7 @@ class MainActivityStringSearchFlowTest {
         assertTrue("Current tab: ${currentTab.title}", currentTab.tabKind is TabKind.FoundString)
         val tabData = viewModel.getTabData<StringTabData>(currentTab)
         composeRule.waitUntil(timeoutMillis = 5_000) { tabData.isDone.value }
-        val firstString = tabData.strings.first().string
+        val firstString = tabData.strings.value.first().string
         assertEquals(true, composeRule.onAllNodesWithText(firstString).fetchSemanticsNodes().isNotEmpty())
     }
 }

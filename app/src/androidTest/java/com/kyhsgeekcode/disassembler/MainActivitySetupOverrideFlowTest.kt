@@ -41,7 +41,7 @@ class MainActivitySetupOverrideFlowTest {
         stubSampleLibraryImport("setup.so")
         val data = openBinaryTab()
 
-        overrideArchitecture(MachineType.x86_64)
+        overrideArchitecture(data, MachineType.x86_64)
 
         assertEquals(MachineType.x86_64, data.file.machineType)
         assertEquals(CS_ARCH_X86, data.disasmData!!.getItem(0).disasmResult.arch)
@@ -81,7 +81,7 @@ class MainActivitySetupOverrideFlowTest {
             .assertIsDisplayed()
 
         composeRule.onNodeWithTag(MainTestTags.BINARY_TAB_OVERVIEW).performScrollTo().performClick()
-        overrideArchitecture(MachineType.AARCH64)
+        overrideArchitecture(data, MachineType.AARCH64)
 
         assertEquals(data.file.codeVirtAddr, data.disasmData!!.getItem(0).disasmResult.address)
     }
@@ -94,11 +94,12 @@ class MainActivitySetupOverrideFlowTest {
         return viewModel.getCurrentTabData() as BinaryTabData
     }
 
-    private fun overrideArchitecture(machineType: MachineType) {
+    private fun overrideArchitecture(data: BinaryTabData, machineType: MachineType) {
         composeRule.onNodeWithTag(MainTestTags.SETUP_OVERRIDE_BUTTON).performScrollTo().performClick()
         composeRule.onNodeWithTag(MainTestTags.SETUP_ARCHITECTURE_LIST).performScrollTo().performClick()
         composeRule.onNodeWithText(machineType.toString()).performScrollTo().performClick()
         finishSetup()
+        composeRule.waitForDisassembly(data)
     }
 
     private fun finishSetup() {

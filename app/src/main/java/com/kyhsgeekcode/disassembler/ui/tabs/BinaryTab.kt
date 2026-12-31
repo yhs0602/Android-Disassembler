@@ -27,11 +27,17 @@ import com.kyhsgeekcode.disassembler.ui.TabKind
 import com.kyhsgeekcode.disassembler.ui.components.AutoCompleteTextFieldDialog
 import com.kyhsgeekcode.disassembler.ui.components.MultiCheckBoxDialog
 import com.kyhsgeekcode.disassembler.viewmodel.MainViewModel
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import nl.lxtreme.binutils.elf.MachineType
 import timber.log.Timber
 
 sealed class DataResult<T> {
@@ -54,6 +60,9 @@ sealed class BinaryTabKind {
     class BinaryOverview : BinaryTabKind()
     class BinaryString : BinaryTabKind()
 }
+
+private class UnsupportedArchitectureException(machineType: MachineType) :
+    Exception("Unsupported architecture: $machineType")
 
 class BinaryTabData(val data: TabKind.Binary, val viewModelScope: CoroutineScope) :
     PreparedTabData() {
@@ -88,15 +97,20 @@ class BinaryTabData(val data: TabKind.Binary, val viewModelScope: CoroutineScope
         MutableStateFlow<DataResult<BinaryDisasmData>>(DataResult.Loading())
     val disassembly = _disassembly as StateFlow<DataResult<BinaryDisasmData>>
 
+    private val disassemblyMutex = Mutex()
+
     /** The disassembly, or null if it is not ready or the architecture is not supported. */
     val disasmData: BinaryDisasmData?
         get() = (disassembly.value as? DataResult.Success)?.data
 
     override suspend fun prepare() {
-        val abstractFile =
+        val parsed = load {
             AbstractFile.createInstance(ProjectDataStorage.resolveToRead(data.relPath)!!)
-        _parsedFile.value = DataResult.Success(abstractFile)
-        openDisassembly(abstractFile)
+        }
+        _parsedFile.value = parsed
+        if (parsed is DataResult.Success) {
+            openDisassembly(parsed.data)
+        }
     }
 
     fun applyManualSetup(config: BinaryManualSetupConfig) {
@@ -114,25 +128,46 @@ class BinaryTabData(val data: TabKind.Binary, val viewModelScope: CoroutineScope
             return
         }
 
-        viewModelScope.launch {
+        viewModelScope.launch(Dispatchers.IO) {
             openDisassembly(parsedFile)
         }
     }
 
-    private suspend fun openDisassembly(file: AbstractFile) {
+    private suspend fun openDisassembly(file: AbstractFile): Unit = disassemblyMutex.withLock {
         val previous = disasmData
-        _disassembly.value = createDisasmData(file)
-            ?.let { DataResult.Success(it.apply { prepare() }) }
-            ?: DataResult.Failure(UnsupportedOperationException("Unsupported: ${file.machineType}"))
-        previous?.let { MainActivity.Finalize(it.handle) }
+        _disassembly.value = DataResult.Loading()
+        _disassembly.value = load {
+            // The list state is used by the screen, so it is created on the main thread.
+            withContext(Dispatchers.Main) { createDisasmData(file) }.also { it.prepare() }
+        }
+        // The screen can still be using the previous one on the main thread.
+        previous?.let { withContext(Dispatchers.Main) { MainActivity.Finalize(it.handle) } }
     }
 
-    private fun createDisasmData(file: AbstractFile): BinaryDisasmData? {
-        if (!Architecture.isSupported(file.machineType)) return null
-        val archs = Architecture.getArchitecture(file.machineType)
-        val handle = MainActivity.Open(archs[0], archs.getOrElse(1) { 0 })
-        return if (handle >= 0) BinaryDisasmData(file, handle) else null
+    private fun createDisasmData(file: AbstractFile): BinaryDisasmData {
+        val handle = if (Architecture.isSupported(file.machineType)) {
+            val archs = Architecture.getArchitecture(file.machineType)
+            MainActivity.Open(archs[0], archs.getOrElse(1) { 0 })
+        } else {
+            -1
+        }
+        if (handle < 0) throw UnsupportedArchitectureException(file.machineType)
+        return BinaryDisasmData(file, handle)
     }
+
+    private inline fun <T> load(block: () -> T): DataResult<T> =
+        try {
+            DataResult.Success(block())
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Timber.e(e, "Failed to load ${data.relPath}")
+            DataResult.Failure(e)
+        } catch (e: OutOfMemoryError) {
+            // The whole file is read into memory.
+            Timber.e(e, "Failed to load ${data.relPath}")
+            DataResult.Failure(e)
+        }
 
     inline fun <reified T : BinaryTabKind> setCurrentTab() {
         val tab = openedTabs.value.indexOfFirst {
@@ -256,9 +291,9 @@ fun BinaryTabContent(state: Int, data: BinaryTabData, viewModel: MainViewModel) 
     val isShowChooseColumnDialog = data.showChooseColumnDialog.collectAsState()
     if (parsedFileValue is DataResult.Success) {
         when (val tabKind = theTab.tabKind) {
-            is BinaryTabKind.BinaryDisasm -> when (val disassembly = disassembly.value) {
-                is DataResult.Success -> BinaryDisasmTabContent(disassembly.data, data)
-                is DataResult.Failure -> Text(stringResource(R.string.disassembly_unsupported))
+            is BinaryTabKind.BinaryDisasm -> when (val result = disassembly.value) {
+                is DataResult.Success -> BinaryDisasmTabContent(result.data, data)
+                is DataResult.Failure -> LoadFailure(result.exception)
                 is DataResult.Loading -> Text(stringResource(R.string.loading))
             }
             is BinaryTabKind.BinaryDetail -> BinaryDetailTabContent(data = parsedFileValue.data)
@@ -313,9 +348,19 @@ fun BinaryTabContent(state: Int, data: BinaryTabData, viewModel: MainViewModel) 
                     data.onChooseColumnDone()
                 }, onDismissRequest = { data.onChooseColumnDone() })
         }
+    } else if (parsedFileValue is DataResult.Failure) {
+        LoadFailure(parsedFileValue.exception)
     } else {
-        Text("Parsed file is none!")
+        Text(stringResource(R.string.loading))
     }
+}
 
-
+@Composable
+private fun LoadFailure(exception: Throwable) {
+    val message = when (exception) {
+        is UnsupportedArchitectureException -> R.string.disassembly_unsupported
+        is OutOfMemoryError -> R.string.file_too_large
+        else -> R.string.file_open_failed
+    }
+    Text(stringResource(message))
 }
