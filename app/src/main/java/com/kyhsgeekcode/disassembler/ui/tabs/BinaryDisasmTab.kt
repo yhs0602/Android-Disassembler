@@ -121,11 +121,12 @@ class BinaryDisasmData(val file: AbstractFile, val handle: Int) : PreparedTabDat
         _itemCount.value = positionToAddress.size()
     }
 
-    fun loadMore(lastVisibleItemIndex: Int) {
-        Timber.d("LastVisibleItemIndex: $lastVisibleItemIndex")
-        val lvi = getItem(lastVisibleItemIndex)
-
-        loadMore(writep, lvi.disasmResult.address + lvi.disasmResult.size)
+    /** Adds the instructions that follow the last loaded one. */
+    fun loadMore() {
+        val count = itemCount.value
+        if (count == 0) return
+        val last = getItem(count - 1).disasmResult
+        loadMore(count, last.address + last.size)
     }
 
     override suspend fun prepare() {
@@ -167,7 +168,7 @@ class BinaryDisasmData(val file: AbstractFile, val handle: Int) : PreparedTabDat
         address + file.codeSectionBase - file.codeVirtAddr
 
     fun setCurrentAddressByFirstItemIndex(firstVisibleItemIndex: Int) {
-        _currentAddress.value = positionToAddress.get(firstVisibleItemIndex)
+        positionToAddress.get(firstVisibleItemIndex)?.let { _currentAddress.value = it }
     }
 
     fun askDisasmClickAction(address: Long) {
@@ -213,9 +214,12 @@ fun BinaryDisasmTabContent(
             .fillMaxSize()
             .horizontalScroll(horizontalScrollState)
     ) {
-        InfiniteList(onLoadMore = { firstVisibleItemIndex, lastVisibleItemIndex ->
-            disasmData.setCurrentAddressByFirstItemIndex(firstVisibleItemIndex)
-            disasmData.loadMore(lastVisibleItemIndex)
+        InfiniteList(onLoadMore = { _, _ ->
+            // The header is the first item of the list.
+            disasmData.setCurrentAddressByFirstItemIndex(
+                (listState.firstVisibleItemIndex - 1).coerceAtLeast(0)
+            )
+            disasmData.loadMore()
         }, modifier = Modifier.wrapContentWidth(), listState = listState) {
 
             stickyHeader {
