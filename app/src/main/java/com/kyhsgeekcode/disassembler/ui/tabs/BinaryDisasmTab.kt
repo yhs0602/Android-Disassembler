@@ -205,7 +205,6 @@ fun BinaryDisasmTabContent(
         disasmData.lazyListState
     }
     val coroutineScope = rememberCoroutineScope()
-    val currentAddress = disasmData.currentAddress.collectAsState()
     val showDisasmClickMenu = disasmData.showDisasmClickMenu.collectAsState()
     val showCommentEditDialog = disasmData.showCommentEditDialog.collectAsState()
     val horizontalScrollState = rememberScrollState()
@@ -223,7 +222,7 @@ fun BinaryDisasmTabContent(
                 BinaryDisasmHeader(disasmData)
             }
             items(count.value) { position ->
-                BinaryDisasmRow(disasmData.getItem(position), disasmData, currentAddress.value)
+                BinaryDisasmRow(disasmData.getItem(position), disasmData)
             }
         }
     }
@@ -303,8 +302,7 @@ private fun BinaryDisasmHeader(data: BinaryDisasmData) {
 @Composable
 private fun BinaryDisasmRow(
     item: DisassemblyListItem,
-    data: BinaryDisasmData,
-    currentAddress: Long
+    data: BinaryDisasmData
 ) {
     // 7 textviews!
     val showColumns = data.showColumns
@@ -320,11 +318,11 @@ private fun BinaryDisasmRow(
                             it.combinedClickable(onLongClick = {
                                 data.jumpto(item.disasmResult.jumpOffset) // why name is offset?
                             }, onClick = {
-                                data.askDisasmClickAction(currentAddress)
+                                data.askDisasmClickAction(item.disasmResult.address)
                             })
                         } else {
                             it.clickable {
-                                data.askDisasmClickAction(currentAddress)
+                                data.askDisasmClickAction(item.disasmResult.address)
                             }
                         }
                     } else {
