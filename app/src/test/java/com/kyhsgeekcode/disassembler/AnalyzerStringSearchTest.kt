@@ -35,4 +35,14 @@ class AnalyzerStringSearchTest {
 
         assertEquals(listOf(FoundString(5, 3, "hello")), found)
     }
+
+    @Test
+    fun `searchStrings ignores a string that is cut off by the search limit`() {
+        val found = mutableListOf<FoundString>()
+
+        Analyzer("whole\u0000part".encodeToByteArray())
+            .searchStrings(4, 100, isEndOfFile = false) { _, _, string -> string?.let(found::add) }
+
+        assertEquals(listOf(FoundString(5, 0, "whole")), found)
+    }
 }
