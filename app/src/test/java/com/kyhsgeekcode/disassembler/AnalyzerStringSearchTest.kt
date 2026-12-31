@@ -1,5 +1,6 @@
 package com.kyhsgeekcode.disassembler
 
+import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNotNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
@@ -22,5 +23,16 @@ class AnalyzerStringSearchTest {
             foundString!!.string.length <= 4_096,
             "Analyzer should not allocate oversized string matches before handing them to the UI layer"
         )
+    }
+
+    @Test
+    fun `searchStrings finds a string that ends with the file`() {
+        val found = mutableListOf<FoundString>()
+
+        Analyzer("ab\u0000hello".encodeToByteArray()).searchStrings(4, 100) { _, _, string ->
+            string?.let(found::add)
+        }
+
+        assertEquals(listOf(FoundString(5, 3, "hello")), found)
     }
 }

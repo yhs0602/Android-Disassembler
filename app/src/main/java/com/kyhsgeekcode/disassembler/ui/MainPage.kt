@@ -79,7 +79,11 @@ fun MainScreen(viewModel: MainViewModel) {
                         viewModel.showSearchForStringsDialog.collectAsState()
                     val dialogState = showSearchForStringsDialog.value
                     if (dialogState is ShowSearchForStringsDialog.Shown) {
-                        SearchForStringsDialog(viewModel, dialogState.notice)
+                        SearchForStringsDialog(
+                            viewModel,
+                            dialogState.notice,
+                            dialogState.canSearch
+                        )
                     }
                 }
             }

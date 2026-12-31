@@ -42,8 +42,9 @@ class Analyzer(private val bytes: ByteArray) {
         progress: (Int, Int, FoundString?) -> Unit
     ) {
         var strstart = -1
-        for (i in bytes.indices) {
-            val v = bytes[i].toUByte().toShort().toInt().toChar()
+        for (i in 0..bytes.size) {
+            // The end of the file also ends a string.
+            val v = if (i < bytes.size) bytes[i].toUByte().toInt().toChar() else '\u0000'
             // Log.v(TAG,""+v);
             if (!Character.isISOControl(v) /*Character.isUnicodeIdentifierStart(v)||Character.isJavaLetterOrDigit(v)*/) {
                 if (strstart == -1) strstart = i
