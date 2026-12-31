@@ -7,6 +7,7 @@ import com.kyhsgeekcode.disassembler.project.ProjectManager
 import com.kyhsgeekcode.disassembler.project.models.ProjectModel
 import com.kyhsgeekcode.disassembler.project.models.ProjectType
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -83,6 +84,28 @@ class ProjectImportSafetyTest {
 
         assertEquals(secondProject.sourceFilePath, reopenedProject.sourceFilePath)
         assertEquals(2, ProjectManager.rootdir.list()!!.size)
+    }
+
+    @Test
+    fun newProject_withoutCopy_keepsProjectOfAnotherFileWithTheSameName() {
+        val firstProject = newProjectWithoutCopy("first")
+
+        val secondProject = newProjectWithoutCopy("second")
+        val reopenedProject = newProjectWithoutCopy("first")
+
+        assertEquals("app.bin", firstProject.name)
+        assertEquals("app.bin (2)", secondProject.name)
+        assertNotEquals(firstProject.generatedFolder, secondProject.generatedFolder)
+        assertEquals(firstProject.generatedFolder, reopenedProject.generatedFolder)
+        assertEquals(2, ProjectManager.rootdir.list()!!.size)
+    }
+
+    private fun newProjectWithoutCopy(folder: String): ProjectModel {
+        val source = ApplicationProvider.getApplicationContext<Context>()
+            .cacheDir.resolve("androidTest/$folder/app.bin")
+        source.parentFile!!.mkdirs()
+        source.writeText("same")
+        return ProjectManager.newProject(source, ProjectType.UNKNOWN, source.name, copy = false)
     }
 
     private fun newProjectWithContent(content: String): ProjectModel {

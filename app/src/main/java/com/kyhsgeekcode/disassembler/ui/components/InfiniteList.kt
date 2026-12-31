@@ -40,7 +40,7 @@ fun InfiniteList(
  */
 @Composable
 fun InfiniteListHandler(listState: LazyListState, buffer: Int = 2, onLoadMore: (Int, Int) -> Unit) {
-    val loadMore = remember {
+    val loadMore = remember(listState) {
         derivedStateOf {
             val layoutInfo = listState.layoutInfo
             val totalItemsNumber = layoutInfo.totalItemsCount

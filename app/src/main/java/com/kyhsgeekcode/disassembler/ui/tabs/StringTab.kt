@@ -153,7 +153,11 @@ class StringTabData(val data: TabKind.FoundString) : PreparedTabData() {
         Timber.d("Given relPath: ${data.relPath}")
         analyzer = Analyzer(input.bytes)
         val accumulator = StringSearchResultAccumulator(MAX_RENDERED_STRING_RESULTS)
-        analyzer.searchStrings(data.range.first, data.range.last) { p, t, fs ->
+        analyzer.searchStrings(
+            data.range.first,
+            data.range.last,
+            isEndOfFile = !input.isTruncated
+        ) { p, t, fs ->
             fs?.let { accumulator.append(it) }
             if (p == t) { // done
                 // Showing each result as it is found would keep the main thread busy.

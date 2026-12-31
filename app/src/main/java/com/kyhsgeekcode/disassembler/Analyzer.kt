@@ -35,15 +35,20 @@ class Analyzer(private val bytes: ByteArray) {
     private var SHA1Hash = "Unknown"
     private val nums = IntArray(256)
 
-    // Search for strings
+    /**
+     * Searches for strings of [min] to [max] bytes.
+     *
+     * @param isEndOfFile whether the bytes end where the file ends, so that this also ends a string
+     */
     fun searchStrings(
         min: Int,
         max: Int,
+        isEndOfFile: Boolean = true,
         progress: (Int, Int, FoundString?) -> Unit
     ) {
         var strstart = -1
-        for (i in 0..bytes.size) {
-            // The end of the file also ends a string.
+        val end = if (isEndOfFile) bytes.size else bytes.size - 1
+        for (i in 0..end) {
             val v = if (i < bytes.size) bytes[i].toUByte().toInt().toChar() else '\u0000'
             // Log.v(TAG,""+v);
             if (!Character.isISOControl(v) /*Character.isUnicodeIdentifierStart(v)||Character.isJavaLetterOrDigit(v)*/) {

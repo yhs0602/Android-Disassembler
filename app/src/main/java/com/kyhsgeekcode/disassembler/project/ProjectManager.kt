@@ -142,6 +142,8 @@ object ProjectManager {
         projectModels[projectInfoFile.path] = projectModel
         projectPaths.add(projectInfoFile.absolutePath)
         projectModelToPath[projectModel] = projectInfoFile.absolutePath
+        // This tells later which file the project belongs to.
+        save(projectModel)
         currentProject = projectModel
         return projectModel
     }
@@ -350,7 +352,7 @@ internal fun isProjectOf(projectDir: File, source: File, copied: Boolean): Boole
     val savedSourcePath = runCatching {
         Json.decodeFromString(ProjectModel.serializer(), infoFile.readText()).sourceFilePath
     }.getOrNull()
-    return copiedFiles.isEmpty() && (!infoFile.exists() || savedSourcePath == source.path)
+    return copiedFiles.isEmpty() && savedSourcePath == source.path
 }
 
 private fun hasSameContents(first: File, second: File): Boolean {
