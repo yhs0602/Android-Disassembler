@@ -1,13 +1,17 @@
 package com.kyhsgeekcode.disassembler
 
+import com.kyhsgeekcode.disassembler.project.availableProjectName
 import com.kyhsgeekcode.disassembler.project.computeProjectRelativePath
 import com.kyhsgeekcode.disassembler.project.computeProjectRelativePathOrNull
 import com.kyhsgeekcode.disassembler.project.importedProjectInfoFile
+import com.kyhsgeekcode.disassembler.project.isProjectOf
 import com.kyhsgeekcode.disassembler.project.relocateImportedProjectModel
 import com.kyhsgeekcode.disassembler.project.resolveProjectDirectory
 import com.kyhsgeekcode.disassembler.project.models.ProjectSourceDescriptor
 import com.kyhsgeekcode.disassembler.project.models.ProjectSourceKind
 import com.kyhsgeekcode.disassembler.project.models.ProjectModel
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Test
@@ -32,6 +36,42 @@ class ProjectManagerTest {
             assertEquals(false, directory.exists(), "name: '$unsafeName'")
             directory.mkdirs()
         }
+    }
+
+    @Test
+    fun `availableProjectName numbers names that are taken`(@TempDir root: File) {
+        assertEquals("app", availableProjectName(root, "app"))
+        root.resolve("app").mkdirs()
+        assertEquals("app (2)", availableProjectName(root, "app"))
+        root.resolve("app (2)").mkdirs()
+        assertEquals("app (3)", availableProjectName(root, "app"))
+        assertEquals("app (2)", availableProjectName(root, "app") { it.name == "app (2)" })
+    }
+
+    @Test
+    fun `isProjectOf compares copied folders by contents`(@TempDir root: File) {
+        val source = root.resolve("source/app").apply { resolve("lib").mkdirs() }
+        source.resolve("lib/a.so").writeText("same")
+        val project = root.resolve("project")
+        source.copyRecursively(project.resolve("original/app"))
+
+        assertEquals(true, isProjectOf(project, source, copied = true))
+        assertEquals(false, isProjectOf(project, source, copied = false))
+        source.resolve("lib/a.so").writeText("diff")
+        assertEquals(false, isProjectOf(project, source, copied = true))
+        assertEquals(false, isProjectOf(root.resolve("missing"), source, copied = true))
+    }
+
+    @Test
+    fun `isProjectOf compares projects without a copy by source path`(@TempDir root: File) {
+        val project = root.resolve("project").apply { resolve("original").mkdirs() }
+        val source = root.resolve("app.so")
+        assertEquals(true, isProjectOf(project, source, copied = false))
+
+        importedProjectInfoFile(project).writeText(Json.encodeToString(projectModelFor(source.path)))
+
+        assertEquals(true, isProjectOf(project, source, copied = false))
+        assertEquals(false, isProjectOf(project, root.resolve("other/app.so"), copied = false))
     }
 
     @Test
