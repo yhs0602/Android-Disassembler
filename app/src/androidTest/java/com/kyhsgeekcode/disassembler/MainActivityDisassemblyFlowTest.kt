@@ -1,11 +1,13 @@
 package com.kyhsgeekcode.disassembler
 
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToIndex
@@ -75,6 +77,39 @@ class MainActivityDisassemblyFlowTest {
         composeRule.waitForIdle()
 
         assertEquals(firstAddress, data.getItem(0).disasmResult.address)
+    }
+
+    @Test
+    fun jumping_showsTheTargetInstruction() {
+        val data = openDisassembly()
+        val target = data.getItem(150).disasmResult.address
+        composeRule.onNode(hasScrollToIndexAction()).performScrollToIndex(60)
+        composeRule.waitForIdle()
+
+        composeRule.runOnUiThread { data.jumpto(target) }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithText(target.toString(16)).assertIsDisplayed()
+    }
+
+    @Test
+    fun goingBackAfterJump_returnsToTheInstructionsThatWereShown() {
+        val data = openDisassembly()
+        // The first item of the list is the header.
+        val shown = data.getItem(60).disasmResult.address
+        composeRule.onNode(hasScrollToIndexAction()).performScrollToIndex(data.itemCount.value)
+        composeRule.waitForIdle()
+        composeRule.onNode(hasScrollToIndexAction()).performScrollToIndex(61)
+        composeRule.waitForIdle()
+
+        composeRule.runOnUiThread {
+            data.jumpto(data.getItem(0).disasmResult.address)
+            data.returnJump()
+        }
+        composeRule.waitForIdle()
+
+        assertEquals(shown, data.getItem(0).disasmResult.address)
+        composeRule.onNodeWithText(shown.toString(16)).assertIsDisplayed()
     }
 
     private fun assertAddressesIncrease(data: BinaryDisasmData) {
