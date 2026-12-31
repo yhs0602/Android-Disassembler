@@ -18,7 +18,18 @@ private const val PLT_ENTRY_SIZE = 16L
 internal val exportSymbolOrder: Comparator<Symbol> =
     compareBy({ it.st_value == 0L }, { it.type != Symbol.Type.STT_FUNC })
 
-class ElfFile(file: File, filec: ByteArray) : AbstractFile() {
+class ElfFile(
+    private val file: File,
+    filec: ByteArray? = null,
+    deferredContentLoader: BinaryContentLoader? = null,
+) : AbstractFile() {
+    private var contentLoaded = filec != null
+    private val binaryContent = DeferredFileBackedBinaryContent(
+        file = file,
+        initialContent = filec,
+        loader = deferredContentLoader,
+    )
+
     /** Returns the imported function that the PLT entry at [address] calls, or null if unknown. */
     fun getPltImport(address: Long): ImportSymbol? = pltImports[address]
 
@@ -70,6 +81,18 @@ class ElfFile(file: File, filec: ByteArray) : AbstractFile() {
     @Throws(IOException::class)
     override fun close() {
         elf.close()
+    }
+
+    override fun getBinaryContents(): ByteArray {
+        if (!contentLoaded) {
+            fileContents = binaryContent.contents()
+            contentLoaded = true
+        }
+        return fileContents
+    }
+
+    override fun getBinaryLength(): Long {
+        return if (contentLoaded) fileContents.size.toLong() else binaryContent.length()
     }
 
     override fun toString(): String {
@@ -532,7 +555,9 @@ class ElfFile(file: File, filec: ByteArray) : AbstractFile() {
         try {
             elf = Elf(channel)
             path = file.path
-            fileContents = filec
+            if (filec != null) {
+                fileContents = filec
+            }
             afterConstructor()
         } catch (e: Throwable) {
             // The caller never gets an ElfFile to close.
@@ -541,4 +566,3 @@ class ElfFile(file: File, filec: ByteArray) : AbstractFile() {
         }
     }
 }
-

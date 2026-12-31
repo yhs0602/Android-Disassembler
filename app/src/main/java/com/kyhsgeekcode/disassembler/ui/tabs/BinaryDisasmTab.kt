@@ -40,6 +40,8 @@ sealed class ShowCommentEditDialog {
 private const val INSERT_COUNT = 160
 
 class BinaryDisasmData(val file: AbstractFile, val handle: Int) : PreparedTabData() {
+    private val binaryContents: ByteArray by lazy { file.getBinaryContents() }
+
     private val addressToListItem = LongSparseArray<DisassemblyListItem>()
     var positionToAddress = SparseArray<Long>()
     var writep = 0
@@ -98,13 +100,15 @@ class BinaryDisasmData(val file: AbstractFile, val handle: Int) : PreparedTabDat
                 16
             )
         )
+        // The native disassembler does not check that the address is inside the file.
+        if (!isValidAddress(address)) return
         writep = position
         if (currentAddress.value == 0L)
-            _currentAddress.value = address + file.codeSectionBase - file.codeVirtAddr
+            _currentAddress.value = address
         val newItems = assemblyProvider.getSome(
-            file.fileContents,
-            address + file.codeSectionBase - file.codeVirtAddr /*address-file.codeVirtualAddress*/,
-            file.fileContents.size.toLong(),
+            binaryContents,
+            toFileOffset(address),
+            file.getBinaryLength(),
             address,
             INSERT_COUNT
         )
@@ -134,8 +138,9 @@ class BinaryDisasmData(val file: AbstractFile, val handle: Int) : PreparedTabDat
 
     fun returnJump() {
         val to = backstack.pop()
-        jumpto(to)
-        backstack.pop()
+        if (jumpto(to)) {
+            backstack.pop()
+        }
     }
 
     fun jumpto(address: Long): Boolean {
@@ -155,8 +160,11 @@ class BinaryDisasmData(val file: AbstractFile, val handle: Int) : PreparedTabDat
     }
 
     private fun isValidAddress(address: Long): Boolean {
-        return if (address > file.fileContents.size + file.codeVirtAddr) false else address >= 0
+        return toFileOffset(address) in 0 until file.getBinaryLength()
     }
+
+    private fun toFileOffset(address: Long): Long =
+        address + file.codeSectionBase - file.codeVirtAddr
 
     fun setCurrentAddressByFirstItemIndex(firstVisibleItemIndex: Int) {
         _currentAddress.value = positionToAddress.get(firstVisibleItemIndex)

@@ -1,6 +1,7 @@
 package com.kyhsgeekcode.disassembler
 
 import androidx.compose.ui.test.junit4.AndroidComposeTestRule
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.test.ext.junit.rules.ActivityScenarioRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -47,5 +48,22 @@ class MainActivityActionViewProjectArchiveIntentFlowTest {
         composeRule.onNodeWithTag(MainTestTags.EXPORT_PROJECT_BUTTON).assertExists()
         assertEquals("ArchiveFixture", ProjectManager.currentProject?.name)
         assertTrue(ProjectManager.currentProject?.sourceFilePath?.endsWith("sourceFilePath") == true)
+    }
+
+    @Test
+    fun actionViewProjectArchive_survivesRecreate() {
+        waitUntilProjectIsShown()
+
+        composeRule.activityRule.scenario.recreate()
+
+        waitUntilProjectIsShown()
+    }
+
+    // ProjectManager outlives the activity, so only the screen shows that the project came back.
+    private fun waitUntilProjectIsShown() {
+        composeRule.waitUntil(timeoutMillis = PROJECT_OPEN_TIMEOUT_MS) {
+            composeRule.onAllNodesWithTag(MainTestTags.EXPORT_PROJECT_BUTTON)
+                .fetchSemanticsNodes().isNotEmpty()
+        }
     }
 }

@@ -13,6 +13,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import com.kyhsgeekcode.disassembler.MainActivity
 import com.kyhsgeekcode.disassembler.R
@@ -20,6 +21,7 @@ import com.kyhsgeekcode.disassembler.UserCanceledException
 import com.kyhsgeekcode.disassembler.files.AbstractFile
 import com.kyhsgeekcode.disassembler.models.Architecture
 import com.kyhsgeekcode.disassembler.project.ProjectDataStorage
+import com.kyhsgeekcode.disassembler.ui.MainTestTags
 import com.kyhsgeekcode.disassembler.ui.TabData
 import com.kyhsgeekcode.disassembler.ui.TabKind
 import com.kyhsgeekcode.disassembler.ui.components.AutoCompleteTextFieldDialog
@@ -225,6 +227,7 @@ fun OpenedBinaryTabs(data: BinaryTabData, viewModel: MainViewModel) {
         ) {
             titles.forEachIndexed { index, title ->
                 Tab(
+                    modifier = Modifier.testTag(binaryTabTestTag(tabs.value[index].tabKind)),
                     text = { Text(title) },
                     selected = currentTabIndex.value == index,
                     onClick = { data.setCurrentTabByIndex(index) }
@@ -232,6 +235,17 @@ fun OpenedBinaryTabs(data: BinaryTabData, viewModel: MainViewModel) {
             }
         }
         BinaryTabContent(currentTabIndex.value, data, viewModel)
+    }
+}
+
+private fun binaryTabTestTag(tabKind: BinaryTabKind): String {
+    return when (tabKind) {
+        is BinaryTabKind.BinaryOverview -> MainTestTags.BINARY_TAB_OVERVIEW
+        is BinaryTabKind.BinaryDetail -> MainTestTags.BINARY_TAB_DETAIL
+        is BinaryTabKind.BinaryImportSymbol -> MainTestTags.BINARY_TAB_IMPORT_SYMBOL
+        is BinaryTabKind.BinaryExportSymbol -> MainTestTags.BINARY_TAB_EXPORT_SYMBOL
+        is BinaryTabKind.BinaryDisasm -> MainTestTags.BINARY_TAB_DISASSEMBLY
+        is BinaryTabKind.BinaryString -> MainTestTags.BINARY_TAB_STRING
     }
 }
 
