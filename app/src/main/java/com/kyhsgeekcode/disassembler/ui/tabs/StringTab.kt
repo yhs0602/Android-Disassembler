@@ -30,6 +30,8 @@ private const val MAX_RENDERED_STRING_RESULTS = 5_000
 private const val MAX_RENDERED_STRING_CHARS = 4_096
 private const val MAX_RENDERED_STRING_TOTAL_CHARS = 32_768
 internal const val MAX_SEARCHED_STRING_BYTES = 4 * 1024 * 1024
+internal const val DEFAULT_MIN_STRING_LENGTH = 4
+internal const val DEFAULT_MAX_STRING_LENGTH = 1_000
 
 data class StringSearchInput(
     val bytes: ByteArray,
@@ -150,7 +152,11 @@ class StringTabData(val data: TabKind.FoundString) : PreparedTabData() {
         Timber.d("Given relPath: ${data.relPath}")
         analyzer = Analyzer(input.bytes)
         val accumulator = StringSearchResultAccumulator(MAX_RENDERED_STRING_RESULTS)
-        analyzer.searchStrings(data.range.first, data.range.last) { p, t, fs ->
+        analyzer.searchStrings(
+            data.range.first,
+            data.range.last,
+            isEndOfFile = !input.isTruncated
+        ) { p, t, fs ->
             fs?.let {
                 accumulator.append(it)
                 if (strings.size < accumulator.results.size) {
@@ -197,9 +203,9 @@ fun StringTab(data: TabData, viewModel: MainViewModel) {
 }
 
 @Composable
-fun SearchForStringsDialog(viewModel: MainViewModel, notice: String?) {
-    var from by remember { mutableStateOf("0") }
-    var to by remember { mutableStateOf("0") }
+fun SearchForStringsDialog(viewModel: MainViewModel, notice: String?, canSearch: Boolean) {
+    var from by remember { mutableStateOf(DEFAULT_MIN_STRING_LENGTH.toString()) }
+    var to by remember { mutableStateOf(DEFAULT_MAX_STRING_LENGTH.toString()) }
     AlertDialog(
         onDismissRequest = {
             viewModel.dismissSearchForStringsDialog()
@@ -235,6 +241,7 @@ fun SearchForStringsDialog(viewModel: MainViewModel, notice: String?) {
                 }
                 Button(
                     modifier = Modifier.weight(1f),
+                    enabled = canSearch,
                     onClick = { viewModel.reallySearchForStrings(from, to) }
                 ) {
                     Text("Search")

@@ -7,7 +7,6 @@ import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.*
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
@@ -54,7 +53,9 @@ class BinaryDisasmData(val file: AbstractFile, val handle: Int) : PreparedTabDat
 
     val backstack = Stack<Long>()
 
-    val lazyListState = LazyListState(0, 0)
+    /** Each jump starts a new list, which shows the target at the top. */
+    var lazyListState by mutableStateOf(LazyListState())
+        private set
 
     val showColumns = mutableStateListOf(true, true, true, true, true, true, true)
 
@@ -121,11 +122,12 @@ class BinaryDisasmData(val file: AbstractFile, val handle: Int) : PreparedTabDat
         _itemCount.value = positionToAddress.size()
     }
 
-    fun loadMore(lastVisibleItemIndex: Int) {
-        Timber.d("LastVisibleItemIndex: $lastVisibleItemIndex")
-        val lvi = getItem(lastVisibleItemIndex)
-
-        loadMore(writep, lvi.disasmResult.address + lvi.disasmResult.size)
+    /** Adds the instructions that follow the last loaded one. */
+    fun loadMore() {
+        val count = itemCount.value
+        if (count == 0) return
+        val last = getItem(count - 1).disasmResult
+        loadMore(count, last.address + last.size)
     }
 
     override suspend fun prepare() {
@@ -145,14 +147,15 @@ class BinaryDisasmData(val file: AbstractFile, val handle: Int) : PreparedTabDat
 
     fun jumpto(address: Long): Boolean {
         return if (isValidAddress(address)) {
-            backstack.push(currentAddress.value)
+            // The header is the first item of the list.
+            val firstVisiblePosition = (lazyListState.firstVisibleItemIndex - 1).coerceAtLeast(0)
+            backstack.push(positionToAddress[firstVisiblePosition] ?: currentAddress.value)
             _currentAddress.value = address
             positionToAddress.clear()
             addressToListItem.clear()
             _itemCount.value = 0
-            loadMore(0, currentAddress.value)
-//            lazyListState.scrollToItem(0, 0)
-
+            loadMore(0, address)
+            lazyListState = LazyListState()
             true
         } else {
             false
@@ -165,10 +168,6 @@ class BinaryDisasmData(val file: AbstractFile, val handle: Int) : PreparedTabDat
 
     private fun toFileOffset(address: Long): Long =
         address + file.codeSectionBase - file.codeVirtAddr
-
-    fun setCurrentAddressByFirstItemIndex(firstVisibleItemIndex: Int) {
-        _currentAddress.value = positionToAddress.get(firstVisibleItemIndex)
-    }
 
     fun askDisasmClickAction(address: Long) {
         _showDisasmClickMenu.value = ShowDisasmClickMenu.Shown(address)
@@ -201,11 +200,8 @@ fun BinaryDisasmTabContent(
 ) {
     val count = disasmData.itemCount.collectAsState()
     val backstack = disasmData.backstack
-    val listState = rememberSaveable(saver = LazyListState.Saver) {
-        disasmData.lazyListState
-    }
+    val listState = disasmData.lazyListState
     val coroutineScope = rememberCoroutineScope()
-    val currentAddress = disasmData.currentAddress.collectAsState()
     val showDisasmClickMenu = disasmData.showDisasmClickMenu.collectAsState()
     val showCommentEditDialog = disasmData.showCommentEditDialog.collectAsState()
     val horizontalScrollState = rememberScrollState()
@@ -214,16 +210,15 @@ fun BinaryDisasmTabContent(
             .fillMaxSize()
             .horizontalScroll(horizontalScrollState)
     ) {
-        InfiniteList(onLoadMore = { firstVisibleItemIndex, lastVisibleItemIndex ->
-            disasmData.setCurrentAddressByFirstItemIndex(firstVisibleItemIndex)
-            disasmData.loadMore(lastVisibleItemIndex)
+        InfiniteList(onLoadMore = { _, _ ->
+            disasmData.loadMore()
         }, modifier = Modifier.wrapContentWidth(), listState = listState) {
 
             stickyHeader {
                 BinaryDisasmHeader(disasmData)
             }
             items(count.value) { position ->
-                BinaryDisasmRow(disasmData.getItem(position), disasmData, currentAddress.value)
+                BinaryDisasmRow(disasmData.getItem(position), disasmData)
             }
         }
     }
@@ -303,8 +298,7 @@ private fun BinaryDisasmHeader(data: BinaryDisasmData) {
 @Composable
 private fun BinaryDisasmRow(
     item: DisassemblyListItem,
-    data: BinaryDisasmData,
-    currentAddress: Long
+    data: BinaryDisasmData
 ) {
     // 7 textviews!
     val showColumns = data.showColumns
@@ -320,11 +314,11 @@ private fun BinaryDisasmRow(
                             it.combinedClickable(onLongClick = {
                                 data.jumpto(item.disasmResult.jumpOffset) // why name is offset?
                             }, onClick = {
-                                data.askDisasmClickAction(currentAddress)
+                                data.askDisasmClickAction(item.disasmResult.address)
                             })
                         } else {
                             it.clickable {
-                                data.askDisasmClickAction(currentAddress)
+                                data.askDisasmClickAction(item.disasmResult.address)
                             }
                         }
                     } else {

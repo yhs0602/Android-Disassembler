@@ -8,6 +8,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filter
 
 // https://dev.to/luismierez/infinite-lazycolumn-in-jetpack-compose-44a4
 @Composable
@@ -39,7 +40,7 @@ fun InfiniteList(
  */
 @Composable
 fun InfiniteListHandler(listState: LazyListState, buffer: Int = 2, onLoadMore: (Int, Int) -> Unit) {
-    val loadMore = remember {
+    val loadMore = remember(listState) {
         derivedStateOf {
             val layoutInfo = listState.layoutInfo
             val totalItemsNumber = layoutInfo.totalItemsCount
@@ -52,6 +53,7 @@ fun InfiniteListHandler(listState: LazyListState, buffer: Int = 2, onLoadMore: (
     LaunchedEffect(loadMore) {
         snapshotFlow { loadMore.value }
             .distinctUntilChanged()
+            .filter { it }
             .collect {
                 val layoutInfo = listState.layoutInfo
                 val totalItemsNumber = layoutInfo.totalItemsCount

@@ -72,7 +72,8 @@ internal fun openedProjectWorkspaceState(
 
 sealed class ShowSearchForStringsDialog {
     object NotShown : ShowSearchForStringsDialog()
-    data class Shown(val notice: String?) : ShowSearchForStringsDialog()
+    data class Shown(val notice: String?, val canSearch: Boolean = true) :
+        ShowSearchForStringsDialog()
 }
 
 class MainViewModel(application: Application) : AndroidViewModel(application) {
@@ -278,24 +279,25 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun openAsHex() {
         val relPath = getCurrentRelPath() ?: return
 //        val relPath: String = ProjectManager.getRelPath(absPath)
-        val tabData = TabData("$relPath AS HEX", TabKind.Hex(relPath))
+        val tabData = TabData(newCaptionFromCurrent("Hex"), TabKind.Hex(relPath))
         openNewTab(tabData)
     }
 
     private fun getCurrentRelPath(): String? {
         return when (val tk = openedTabs.value[currentTabIndex.value].tabKind) {
             is TabKind.Binary -> tk.relPath
-            is TabKind.AnalysisResult -> null
+            is TabKind.AnalysisResult -> tk.relPath
             is TabKind.Apk -> tk.relPath
             is TabKind.Archive -> tk.relPath
             is TabKind.Dex -> tk.relPath
             is TabKind.DotNet -> tk.relPath
-            is TabKind.FoundString -> null
-            is TabKind.Hex -> null
+            is TabKind.FoundString -> tk.relPath
+            is TabKind.Hex -> tk.relPath
             is TabKind.Image -> tk.relPath
             is TabKind.Log -> null
             is TabKind.ProjectOverview -> null
-            is TabKind.Text -> null
+            // The key of a text that is not a file, such as a .NET method, is not a path.
+            is TabKind.Text -> tk.key.takeIf { ProjectDataStorage.resolveToRead(it) != null }
         }
     }
 
@@ -359,10 +361,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun searchForStrings() {
         Timber.d("Will be shown strings dialog")
-        val notice = getCurrentRelPath()
+        val fileSize = getCurrentRelPath()
             ?.let { ProjectDataStorage.resolveToRead(it)?.length() }
-            ?.let { buildStringSearchDialogNotice(it) }
-        _showSearchForStrings.value = ShowSearchForStringsDialog.Shown(notice)
+        _showSearchForStrings.value = if (fileSize != null) {
+            ShowSearchForStringsDialog.Shown(buildStringSearchDialogNotice(fileSize))
+        } else {
+            ShowSearchForStringsDialog.Shown(
+                notice = "Open a file in a tab first, then search in it.",
+                canSearch = false
+            )
+        }
     }
 
     fun analyze() {
@@ -402,8 +410,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun reallySearchForStrings(from: String, to: String) {
         _showSearchForStrings.value = ShowSearchForStringsDialog.NotShown
-        val f = from.toIntOrNull() ?: return
-        val t = to.toIntOrNull() ?: return
+        val f = from.toIntOrNull() ?: DEFAULT_MIN_STRING_LENGTH
+        val t = to.toIntOrNull() ?: DEFAULT_MAX_STRING_LENGTH
         val relPath = getCurrentRelPath() ?: return
 
         val tabData = TabData(
@@ -411,6 +419,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             TabKind.FoundString(relPath, min(f, t)..max(f, t))
         )
         openNewTab(tabData)
+        setCurrentTabByIndex(openedTabs.value.lastIndex)
     }
 
     private fun newCaptionFromCurrent(with: String): String {

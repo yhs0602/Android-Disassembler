@@ -17,8 +17,10 @@ import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import org.json.JSONException
 import splitties.init.appCtx
+import java.io.DataInputStream
 import java.io.File
 import java.io.IOException
+import java.nio.ByteBuffer
 import java.util.UUID
 import java.util.zip.ZipFile
 
@@ -78,6 +80,8 @@ object ProjectManager {
     /**
      * Creates a ProjectModel and registers the project_info.json path.
      *
+     * If the name is taken by a project of another source, the new project gets a number.
+     *
      * @param targetFileOrFolder the target file or directory to analyze
      * @param projectType should be ProjectType
      * @param projectName the name of project. should be valid file name
@@ -98,8 +102,11 @@ object ProjectManager {
     ): ProjectModel {
 //        require(if (useDefault) true else file.isDirectory)
         val projectModel: ProjectModel
-        val projectFolder = resolveProjectDirectory(rootdir, projectName)
-        projectFolder.delete()
+        val availableName = availableProjectName(rootdir, projectName) {
+            isProjectOf(it, targetFileOrFolder, copy)
+        }
+        val projectFolder = resolveProjectDirectory(rootdir, availableName)
+        val isReopened = projectFolder.exists()
         projectFolder.mkdirs()
         val projectInfoFile = projectFolder.resolve("project_info.json")
         val genFolder = projectFolder.resolve("generated")
@@ -109,7 +116,9 @@ object ProjectManager {
         val determinedSourceFolder: File
         if (copy) {
             val copyTargetFileOrFolder = origFolder.resolve(targetFileOrFolder.name)
-            if (!targetFileOrFolder.isDirectory && targetFileOrFolder != copyTargetFileOrFolder) {
+            if (isReopened) {
+                // The project already has the same contents.
+            } else if (!targetFileOrFolder.isDirectory && targetFileOrFolder != copyTargetFileOrFolder) {
                 // FileUtils.copyFile(targetFileOrFolder, copyTargetFileOrFolder)
                 targetFileOrFolder.copyTo(copyTargetFileOrFolder, true)
             } else if (targetFileOrFolder != copyTargetFileOrFolder) {
@@ -123,7 +132,7 @@ object ProjectManager {
 
         projectModel =
             ProjectModel(
-                name = projectName,
+                name = availableName,
                 generatedFolder = genFolder.path,
                 projectType = projectType,
                 sourceFilePath = determinedSourceFolder.path,
@@ -133,6 +142,8 @@ object ProjectManager {
         projectModels[projectInfoFile.path] = projectModel
         projectPaths.add(projectInfoFile.absolutePath)
         projectModelToPath[projectModel] = projectInfoFile.absolutePath
+        // This tells later which file the project belongs to.
+        save(projectModel)
         currentProject = projectModel
         return projectModel
     }
@@ -211,6 +222,8 @@ object ProjectManager {
     }
 
     /**
+     * Imports a project archive. If its name is taken, the imported project gets a number.
+     *
      * @throws NotProjectException if project_info.json not found
      * @return projectModel
      */
@@ -222,12 +235,13 @@ object ProjectManager {
         if (!infoFile.isAccessible())
             throw NotProjectException(source.absolutePath)
         val extractedProjectModel = openProject(infoFile.absolutePath)
-        val projectDir = resolveProjectDirectory(rootdir, extractedProjectModel.name)
-        projectDir.deleteRecursively()
+        val availableName = availableProjectName(rootdir, extractedProjectModel.name)
+        val projectDir = resolveProjectDirectory(rootdir, availableName)
         projectDir.mkdirs()
         dest.copyRecursively(projectDir)
         dest.deleteRecursively()
         val relocatedProjectModel = relocateImportedProjectModel(extractedProjectModel, projectDir)
+            .copy(name = availableName)
         val finalInfoFile = importedProjectInfoFile(projectDir)
         projectModels.remove(infoFile.absolutePath)
         projectPaths.remove(infoFile.absolutePath)
@@ -300,8 +314,7 @@ object ProjectManager {
  * Returns the folder of the project called [projectName], always a direct child of [rootDir].
  *
  * Names that would point at [rootDir] itself or outside it, such as "" or "..", get a new folder.
- * Its name is random, so that no other project name resolves to it: callers may delete the
- * returned folder.
+ * Its name is random, so that no other project name resolves to it.
  */
 internal fun resolveProjectDirectory(rootDir: File, projectName: String): File {
     val directoryName = projectName.toValidFileName()
@@ -309,6 +322,64 @@ internal fun resolveProjectDirectory(rootDir: File, projectName: String): File {
         return rootDir.resolve(directoryName)
     }
     return rootDir.resolve("unnamed_${UUID.randomUUID()}")
+}
+
+/**
+ * Returns [projectName], or the name with the first free number if other projects use it.
+ *
+ * A folder that already exists is only used again if [canReuse] allows it.
+ */
+internal fun availableProjectName(
+    rootDir: File,
+    projectName: String,
+    canReuse: (File) -> Boolean = { false }
+): String {
+    return generateSequence(1) { it + 1 }
+        .map { number -> if (number == 1) projectName else "$projectName ($number)" }
+        .first { name ->
+            val directory = resolveProjectDirectory(rootDir, name)
+            !directory.exists() || canReuse(directory)
+        }
+}
+
+/** Whether the project in [projectDir] was created from the same [source] in the same way. */
+internal fun isProjectOf(projectDir: File, source: File, copied: Boolean): Boolean {
+    val copiedFiles = projectDir.resolve("original").listFiles() ?: return false
+    if (copied) {
+        return copiedFiles.any { it.name == source.name && hasSameContents(it, source) }
+    }
+    val infoFile = importedProjectInfoFile(projectDir)
+    // The same file can be reached through different paths, such as /sdcard.
+    val isSameSource = runCatching {
+        val savedModel = Json.decodeFromString(ProjectModel.serializer(), infoFile.readText())
+        File(savedModel.sourceFilePath).canonicalFile == source.canonicalFile
+    }.getOrDefault(false)
+    return copiedFiles.isEmpty() && isSameSource
+}
+
+private fun hasSameContents(first: File, second: File): Boolean {
+    if (first.isDirectory && second.isDirectory) {
+        val names = first.list().orEmpty().toSet()
+        return names == second.list().orEmpty().toSet() &&
+            names.all { hasSameContents(first.resolve(it), second.resolve(it)) }
+    }
+    if (!first.isFile || !second.isFile || first.length() != second.length()) {
+        return false
+    }
+    first.inputStream().use { firstStream ->
+        DataInputStream(second.inputStream()).use { secondStream ->
+            val firstBuffer = ByteArray(DEFAULT_BUFFER_SIZE)
+            val secondBuffer = ByteArray(DEFAULT_BUFFER_SIZE)
+            while (true) {
+                val count = firstStream.read(firstBuffer)
+                if (count < 0) return true
+                secondStream.readFully(secondBuffer, 0, count)
+                if (ByteBuffer.wrap(firstBuffer, 0, count) != ByteBuffer.wrap(secondBuffer, 0, count)) {
+                    return false
+                }
+            }
+        }
+    }
 }
 
 sealed class ProjectOpenAction {
