@@ -17,6 +17,7 @@ import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import java.io.File
+import java.nio.file.Files
 
 class ProjectManagerTest {
     @Test
@@ -73,6 +74,17 @@ class ProjectManagerTest {
 
         assertEquals(true, isProjectOf(project, source, copied = false))
         assertEquals(false, isProjectOf(project, root.resolve("other/app.so"), copied = false))
+    }
+
+    @Test
+    fun `isProjectOf recognizes the same file through a linked folder`(@TempDir root: File) {
+        val project = root.resolve("project").apply { resolve("original").mkdirs() }
+        val source = root.resolve("storage/app.so").apply { parentFile!!.mkdirs() }
+        source.writeText("same")
+        Files.createSymbolicLink(root.resolve("sdcard").toPath(), source.parentFile!!.toPath())
+        importedProjectInfoFile(project).writeText(Json.encodeToString(projectModelFor(source.path)))
+
+        assertEquals(true, isProjectOf(project, root.resolve("sdcard/app.so"), copied = false))
     }
 
     @Test
