@@ -37,7 +37,7 @@ class MainActivity : AppCompatActivity() {
         private const val RATIONALSETTING = "showRationals"
 
         /**
-         * @returns handle : Int
+         * @return the handle, or -1 if the architecture or the mode is not supported
          */
         @JvmStatic
         external fun Open(arch: Int, mode: Int): Int

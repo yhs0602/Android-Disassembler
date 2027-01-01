@@ -9,10 +9,16 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import com.kyhsgeekcode.disassembler.R
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 interface TreeNode<T : TreeNode<T>> {
     fun isExpandable(): Boolean
+
+    /** Runs on a background thread, because it can extract an archive. */
     fun getChildren(): List<T>
 }
 
@@ -33,13 +39,16 @@ fun <T : TreeNode<T>> TreeView(
             }
         })
         if (isExpanded) {
-            val children = nodeModel.getChildren()
+            var children by remember(nodeModel) { mutableStateOf<List<T>?>(null) }
+            LaunchedEffect(nodeModel) {
+                children = withContext(Dispatchers.IO) { nodeModel.getChildren() }
+            }
             Row {
                 Spacer(modifier = Modifier.size(20.dp))
                 Column {
-                    children.forEach { model ->
+                    children?.forEach { model ->
                         TreeView(nodeModel = model, NodeBox = NodeBox)
-                    }
+                    } ?: Text(stringResource(R.string.loading))
                 }
             }
         }

@@ -269,6 +269,9 @@ public class DisasmResult implements Serializable {
     }
 
     public boolean isCall() {
+        // The bundled Capstone does not put these in the call group.
+        if (arch == Capstone.CS_ARCH_ARM64 && ("bl".equals(mnemonic) || "blr".equals(mnemonic)))
+            return true;
         if (groups_count == 0)
             return false;
         for (int i = 0; i < groups_count; ++i) {

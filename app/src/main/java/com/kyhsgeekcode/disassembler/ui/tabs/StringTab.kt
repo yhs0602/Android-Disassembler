@@ -132,7 +132,8 @@ class StringSearchResultAccumulator(private val maxResults: Int) {
 
 @ExperimentalUnsignedTypes
 class StringTabData(val data: TabKind.FoundString) : PreparedTabData() {
-    val strings = mutableStateListOf<FoundString>()
+    private val _strings = MutableStateFlow<List<FoundString>>(emptyList())
+    val strings = _strings as StateFlow<List<FoundString>>
     private val _isDone = MutableStateFlow(false)
     val isDone = _isDone as StateFlow<Boolean>
     private val _isTruncated = MutableStateFlow(false)
@@ -157,13 +158,10 @@ class StringTabData(val data: TabKind.FoundString) : PreparedTabData() {
             data.range.last,
             isEndOfFile = !input.isTruncated
         ) { p, t, fs ->
-            fs?.let {
-                accumulator.append(it)
-                if (strings.size < accumulator.results.size) {
-                    strings.add(accumulator.results.last())
-                }
-            }
+            fs?.let { accumulator.append(it) }
             if (p == t) { // done
+                // Showing each result as it is found would keep the main thread busy.
+                _strings.value = accumulator.results.toList()
                 _isTruncated.value = accumulator.isTruncated
                 _notice.value = buildStringSearchNotice(input, accumulator.isTruncated)
                 _isDone.value = true
@@ -177,7 +175,7 @@ class StringTabData(val data: TabKind.FoundString) : PreparedTabData() {
 @Composable
 fun StringTab(data: TabData, viewModel: MainViewModel) {
     val preparedTabData: StringTabData = viewModel.getTabData(data)
-    val strings = preparedTabData.strings
+    val strings = preparedTabData.strings.collectAsState()
     val isDone = preparedTabData.isDone.collectAsState()
     val notice = preparedTabData.notice.collectAsState()
     Column {
@@ -189,7 +187,7 @@ fun StringTab(data: TabData, viewModel: MainViewModel) {
         }
         TableView(
             titles = listOf("Offset" to 100.dp, "Length" to 50.dp, "String" to 800.dp),
-            items = strings,
+            items = strings.value,
             key = { "${it.offset}:${it.length}:${it.string.hashCode()}" },
         ) { item, col ->
             when (col) {

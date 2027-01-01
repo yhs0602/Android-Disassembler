@@ -11,7 +11,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -51,7 +52,10 @@ fun buildBinaryDetailsPreview(
 @Composable
 fun BinaryDetailTabContent(data: AbstractFile) {
     val context = LocalContext.current
-    val detailsPreview = remember(data) { buildBinaryDetailsPreview(data.toString()) }
+    // The details list every symbol of the file.
+    val detailsPreview by produceState<BinaryDetailsPreview?>(initialValue = null, data) {
+        value = withContext(Dispatchers.Default) { buildBinaryDetailsPreview(data.toString()) }
+    }
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     val exportDetailsLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("text/plain")
@@ -86,7 +90,7 @@ fun BinaryDetailTabContent(data: AbstractFile) {
             Text(text = stringResource(id = R.string.save_details_to_file))
         }
         Text(
-            text = detailsPreview.text,
+            text = detailsPreview?.text ?: stringResource(R.string.loading),
             modifier = Modifier
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())

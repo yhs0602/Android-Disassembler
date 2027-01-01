@@ -1,6 +1,6 @@
 package com.kyhsgeekcode.disassembler.models
 
-import android.util.Log
+import timber.log.Timber
 import nl.lxtreme.binutils.elf.MachineType
 
 object Architecture {
@@ -30,6 +30,9 @@ object Architecture {
     const val CS_MODE_BIG_ENDIAN = 1 shl 31 // big-endian mode
     const val CS_MODE_MIPS32 = CS_MODE_32 // Mips32 ISA (Mips)
     const val CS_MODE_MIPS64 = CS_MODE_64 // Mips64 ISA (Mips)
+    fun isSupported(type: MachineType): Boolean =
+        getArchitecture(type)[0] !in listOf(CS_ARCH_ALL, CS_ARCH_MAX)
+
     fun getArchitecture(type: MachineType): IntArray {
         when (type) {
             MachineType.NONE -> return intArrayOf(CS_ARCH_ALL)
@@ -67,7 +70,7 @@ object Architecture {
             MachineType.TILEPRO, MachineType.MICROBLAZE, MachineType.TILEGX -> {
             }
         }
-        Log.e("Architecture", "Unsupported machine!!" + type.name)
+        Timber.e("Unsupported machine: ${type.name}")
         return intArrayOf(CS_ARCH_ALL)
     }
 }

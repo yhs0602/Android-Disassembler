@@ -54,6 +54,14 @@ class ElfFile(
         }
     }
 
+    override val thumbCode: ThumbCodeMap?
+        get() = if (machineType == MachineType.ARM) armThumbCode else null
+
+    private val armThumbCode by lazy {
+        // Linkers write the PLT in ARM code.
+        ThumbCodeMap(exportSymbols, entryPoint, pltAddress until pltAddress + pltSize)
+    }
+
     private var pltAddress = 0L
     private var pltSize = 0L
     var elf: Elf

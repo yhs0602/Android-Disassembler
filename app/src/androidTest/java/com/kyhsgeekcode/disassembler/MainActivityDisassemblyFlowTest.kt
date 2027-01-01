@@ -122,6 +122,6 @@ class MainActivityDisassemblyFlowTest {
         val viewModel = composeRule.importAndOpenSampleLibrary()
         composeRule.onNodeWithTag(MainTestTags.BINARY_TAB_DISASSEMBLY).performScrollTo().performClick()
         composeRule.waitForIdle()
-        return (viewModel.getCurrentTabData() as BinaryTabData).disasmData
+        return (viewModel.getCurrentTabData() as BinaryTabData).disasmData!!
     }
 }

@@ -38,18 +38,21 @@ abstract class AbstractFile : Closeable {
             .append(java.lang.Long.toHexString(codeSectionLimit))
             .append(ls)
         builder.append(appCtx.getString(R.string.FoffsEP))
-            .append(java.lang.Long.toHexString(codeSectionBase + entryPoint))
+            .append(java.lang.Long.toHexString(entryPointFileOffset))
             .append(ls)
         builder.append(appCtx.getString(R.string.VAofCS))
             .append(java.lang.Long.toHexString(codeVirtAddr))
             .append(ls)
         builder.append(appCtx.getString(R.string.VAofCSE))
-            .append(java.lang.Long.toHexString(codeSectionLimit + codeVirtAddr))
+            .append(java.lang.Long.toHexString(codeVirtAddr + codeSectionLimit - codeSectionBase))
             .append(ls)
         builder.append(appCtx.getString(R.string.VAofEP))
-            .append(java.lang.Long.toHexString(entryPoint + codeVirtAddr))
+            .append(java.lang.Long.toHexString(entryPoint))
         return builder.toString()
     }
+
+    private val entryPointFileOffset: Long
+        get() = if (entryPoint == 0L) 0L else entryPoint - codeVirtAddr + codeSectionBase
 
     // 	public AbstractFile(File file) throws IOException
 // 	{
@@ -67,12 +70,21 @@ abstract class AbstractFile : Closeable {
     val exportSymbols: MutableList<Symbol> = ArrayList()
     val importSymbols: MutableList<ImportSymbol> = ArrayList()
     lateinit var fileContents: ByteArray
+
+    /** The virtual address where the program starts, or 0 if there is none. */
     open var entryPoint: Long = 0
     open var codeVirtAddr: Long = 0
     open var machineType: MachineType = MachineType.AARCH64
 
     @JvmField
     var path = ""
+
+    /** Which code is Thumb code, or null if the file has none or it is unknown. */
+    open val thumbCode: ThumbCodeMap? = null
+
+    /** Returns where the code at [address] starts. On 32-bit ARM, the lowest bit only marks Thumb code. */
+    fun codeAddress(address: Long): Long =
+        if (machineType == MachineType.ARM) address.withoutThumbBit() else address
 
     open fun getBinaryContents(): ByteArray = fileContents
 

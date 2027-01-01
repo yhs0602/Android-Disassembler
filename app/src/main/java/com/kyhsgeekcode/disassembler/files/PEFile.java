@@ -22,6 +22,10 @@ import java.nio.BufferUnderflowException;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
 
 import kotlin.io.FilesKt;
 import nl.lxtreme.binutils.elf.Elf;
@@ -68,89 +72,18 @@ public class PEFile extends AbstractFile {
         //byte[] bytes=imd.getArchitecture();
         //int machine=ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN).getShort()&0xFFFF;
         setMachineType(getMachineTypeFromPE(machine));
-        setCodeSectionBase(oph.getBaseOfCode());
+        RVAConverter rvc = pe.getSectionTable().getRVAConverter();
+        long imageBase = oph.getImageBase();
+        setCodeSectionBase(rvc.convertVirtualAddressToRawDataPointer(oph.getBaseOfCode()));
         setCodeSectionLimit(getCodeSectionBase() + oph.getSizeOfCode());
-        setCodeVirtAddr(oph.getImageBase() + getCodeSectionBase());
-        setEntryPoint(oph.getAddressOfEntryPoint());
+        setCodeVirtAddr(imageBase + oph.getBaseOfCode());
+        // Libraries can have no entry point.
+        setEntryPoint(oph.getAddressOfEntryPoint() == 0 ? 0 : imageBase + oph.getAddressOfEntryPoint());
 
         getExportSymbols().clear();
         getImportSymbols().clear();
-        //Parse IAT
-        ImportDirectory idir = imd.getImportTable();
-        int numofIAT = idir.size();
-        RVAConverter rvc = pe.getSectionTable().getRVAConverter();
-        for (int i = 0; i < numofIAT; i++)//iterate over dlls
-        {
-            ImportDirectoryEntry ide = idir.getEntry(i);//dll
-            if (ide == null)
-                continue;//null dll
-
-            String dllname = Elf.getZString(parsingBytes, rvc.convertVirtualAddressToRawDataPointer(ide.getNameRVA()));//idir.getName(i);//get dll name? !! Not implemented method!!!!
-            Timber.v(dllname);
-            long originalFirstThunkRaw = rvc.convertVirtualAddressToRawDataPointer(ide.getImportLookupTableRVA());//OriginalFirstThunk
-            long firstThunkRaw = rvc.convertVirtualAddressToRawDataPointer(ide.getImportAddressTableRVA());
-            ByteBuffer buf = ByteBuffer.wrap(parsingBytes, (int) originalFirstThunkRaw, (int) (parsingBytes.length - originalFirstThunkRaw)).order(ByteOrder.LITTLE_ENDIAN);
-            int off = 0;
-            //Read by dword!
-            for (; ; ) {
-                long data = buf.getInt() & 0xFFFFFFFF;
-                if (data == 0)
-                    break;
-                ImportSymbol importSymbol = new ImportSymbol();
-                if ((data & 0x80000000) != 0) {
-                    //MSB 1;Ordinal
-                    int ordinal = (int) (data & 0x7FFFFFFF);
-                } else {
-                    //Name RVA
-                    //WORD hint;
-                    //CHAR name[1];
-					/*ByteBuffer INT=ByteBuffer.wrap(filec,(int)data,(int)(filec.length-data));
-					 INT.getShort();*/
-                    String funcname = Elf.getZString(parsingBytes, rvc.convertVirtualAddressToRawDataPointer((int) data) + 2);
-                    //Log.v(TAG,dllname+"."+funcname);
-                    importSymbol.owner = dllname;
-                    importSymbol.name = funcname;
-                    importSymbol.address = firstThunkRaw + off;
-                    getImportSymbols().add(importSymbol);
-                    Timber.v(importSymbol.toString());
-                }
-                off += 4;
-            }
-        }
-        //Parse EAT
-        ExportDirectory edir = imd.getExportTable();
-        if (edir != null) {
-            long numofExports = edir.getAddressTableEntries();//getNumberOfNamePointers();
-            long funcAddrRaw = rvc.convertVirtualAddressToRawDataPointer((int) edir.getExportAddressTableRVA());
-            long funcNameRaw = rvc.convertVirtualAddressToRawDataPointer((int) edir.getNamePointerRVA());
-            long funcOrdinalRaw = rvc.convertVirtualAddressToRawDataPointer((int) edir.getOrdinalTableRVA());
-            ByteBuffer funcnamePointers = ByteBuffer.wrap(parsingBytes, (int) funcNameRaw, (int) (parsingBytes.length - funcNameRaw)).order(ByteOrder.LITTLE_ENDIAN);//len eq num of name
-            ByteBuffer funcOrdinalPointers = ByteBuffer.wrap(parsingBytes, (int) funcOrdinalRaw, (int) (parsingBytes.length - funcOrdinalRaw)).order(ByteOrder.LITTLE_ENDIAN);//len eq num of name
-            int ordinalbase = (int) edir.getOrdinalBase();
-            Timber.v("OrdinalBase=" + ordinalbase);
-            //RVAConverter rvc=pe.getSectionTable().getRVAConverter();
-            for (int i = 0; i < numofExports; i++)//iterate over functions
-            {
-                Symbol sym = new Symbol();
-                try {
-                    sym.name = Elf.getZString(parsingBytes, rvc.convertVirtualAddressToRawDataPointer(funcnamePointers.getInt() & 0x7FFFFFFF));
-                } catch (StringIndexOutOfBoundsException e) {
-                    Timber.e(e);
-                    sym.name = "ordinal?";
-                }
-
-                //funcnamePointers.getInt();
-                int ordinal = funcOrdinalPointers.getShort() & 0x7FFF;
-                long addraddr = funcAddrRaw + 4 * (ordinal - ordinalbase);
-                Timber.v("addraddr=" + addraddr);
-                sym.st_value = ByteBuffer.wrap(parsingBytes, (int) addraddr, (int) (parsingBytes.length - addraddr)).order(ByteOrder.LITTLE_ENDIAN).getInt() & 0x7FFFFFFF;
-                Timber.v(sym.toString());
-                sym.type = Symbol.Type.STT_FUNC;
-                sym.bind = Symbol.Bind.STB_GLOBAL;
-                sym.demangled = sym.name;
-                getExportSymbols().add(sym);
-            }
-        }
+        parseImports(imd.getImportTable(), ByteBuffer.wrap(parsingBytes).order(ByteOrder.LITTLE_ENDIAN), rvc);
+        parseExports(imd.getExportTable(), ByteBuffer.wrap(parsingBytes).order(ByteOrder.LITTLE_ENDIAN), rvc);
         //parse TLS
         try {
             byte[] tlsb = imd.getTlsTable();
@@ -178,6 +111,88 @@ public class PEFile extends AbstractFile {
             Timber.d(e, "Error parsing PE File");
         }
 
+    }
+
+    private void parseImports(ImportDirectory directory, ByteBuffer file, RVAConverter rvc) {
+        if (directory == null) {
+            return;
+        }
+        boolean is64Bit = pe.getOptionalHeader().isPE32plus();
+        int thunkSize = is64Bit ? 8 : 4;
+        long ordinalFlag = is64Bit ? Long.MIN_VALUE : 0x80000000L;
+        for (int i = 0; i < directory.size(); i++) {
+            ImportDirectoryEntry dll = directory.getEntry(i);
+            if (dll == null) {
+                continue;
+            }
+            String dllName = readString(file, dll.getNameRVA(), rvc);
+            int addressTable = dll.getImportAddressTableRVA();
+            // Some linkers leave the lookup table out. The address table has the same contents.
+            int lookupTable = dll.getImportLookupTableRVA() != 0 ? dll.getImportLookupTableRVA() : addressTable;
+            int thunkOffset = rvc.convertVirtualAddressToRawDataPointer(lookupTable);
+            for (int offset = 0; ; offset += thunkSize) {
+                long thunk = is64Bit
+                        ? file.getLong(thunkOffset + offset)
+                        : file.getInt(thunkOffset + offset) & 0xFFFFFFFFL;
+                if (thunk == 0) {
+                    break;
+                }
+                ImportSymbol symbol = new ImportSymbol();
+                symbol.owner = dllName;
+                symbol.name = (thunk & ordinalFlag) != 0
+                        ? ordinalName(thunk & 0xFFFF)
+                        // A 2-byte hint comes before the name.
+                        : readString(file, (int) thunk + 2, rvc);
+                symbol.setDemangled(symbol.name);
+                symbol.address = pe.getOptionalHeader().getImageBase() + addressTable + offset;
+                getImportSymbols().add(symbol);
+            }
+        }
+    }
+
+    private void parseExports(ExportDirectory directory, ByteBuffer file, RVAConverter rvc) {
+        if (directory == null) {
+            return;
+        }
+        // The name and ordinal tables are parallel. The ordinals in it are indexes of the address table.
+        Map<Integer, List<String>> namesByIndex = new HashMap<>();
+        int nameTable = rvc.convertVirtualAddressToRawDataPointer((int) directory.getNamePointerRVA());
+        int ordinalTable = rvc.convertVirtualAddressToRawDataPointer((int) directory.getOrdinalTableRVA());
+        for (int i = 0; i < directory.getNumberOfNamePointers(); i++) {
+            int index = file.getShort(ordinalTable + 2 * i) & 0xFFFF;
+            if (!namesByIndex.containsKey(index)) {
+                namesByIndex.put(index, new ArrayList<>());
+            }
+            namesByIndex.get(index).add(readString(file, file.getInt(nameTable + 4 * i), rvc));
+        }
+        int addressTable = rvc.convertVirtualAddressToRawDataPointer((int) directory.getExportAddressTableRVA());
+        for (int index = 0; index < directory.getAddressTableEntries(); index++) {
+            long rva = file.getInt(addressTable + 4 * index) & 0xFFFFFFFFL;
+            if (rva == 0) {
+                continue; // An unused ordinal
+            }
+            List<String> names = namesByIndex.get(index);
+            if (names == null) {
+                names = Collections.singletonList(ordinalName(directory.getOrdinalBase() + index));
+            }
+            for (String name : names) {
+                Symbol symbol = new Symbol();
+                symbol.name = name;
+                symbol.demangled = name;
+                symbol.st_value = pe.getOptionalHeader().getImageBase() + rva;
+                symbol.type = Symbol.Type.STT_FUNC;
+                symbol.bind = Symbol.Bind.STB_GLOBAL;
+                getExportSymbols().add(symbol);
+            }
+        }
+    }
+
+    private static String readString(ByteBuffer file, int rva, RVAConverter rvc) {
+        return Elf.getZString(file.array(), (long) rvc.convertVirtualAddressToRawDataPointer(rva));
+    }
+
+    private static String ordinalName(long ordinal) {
+        return "Ordinal " + ordinal;
     }
 
     @Override
