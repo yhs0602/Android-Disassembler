@@ -58,32 +58,24 @@ jobs:
           fi
           if [ -n "$signed_path" ]; then
             artifact_path="$signed_path"
-            release_body=""
           else
             artifact_path="app/build/outputs/apk/release/app-release-unsigned.apk"
-            release_body="> Note: This APK is unsigned because signing secrets were not configured for this workflow run."
           fi
 
           echo "path=$artifact_path" >> "$GITHUB_OUTPUT"
           echo "name=$(basename "$artifact_path")" >> "$GITHUB_OUTPUT"
 
-          {
-            echo "body<<EOF"
-            echo "$release_body"
-            echo "EOF"
-          } >> "$GITHUB_OUTPUT"
-
       - name: Upload APK artifact
-        if: ${{ github.event_name == 'workflow_dispatch' }}
+        if: ${{ github.event_name == 'workflow_dispatch' || env.HAS_SIGNING_SECRETS != 'true' }}
         uses: actions/upload-artifact@v4
         with:
           name: ${{ steps.artifact.outputs.name }}
           path: ${{ steps.artifact.outputs.path }}
 
+      # An unsigned APK cannot be installed, so it is never attached to a release.
       - name: Publish GitHub release
-        if: ${{ github.event_name == 'release' }}
+        if: ${{ github.event_name == 'release' && env.HAS_SIGNING_SECRETS == 'true' }}
         uses: softprops/action-gh-release@v2
         with:
           files: ${{ steps.artifact.outputs.path }}
           generate_release_notes: true
-          body: ${{ steps.artifact.outputs.body }}
