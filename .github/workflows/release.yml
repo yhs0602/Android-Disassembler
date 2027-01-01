@@ -40,13 +40,29 @@ jobs:
       - name: Sign APK
         if: ${{ env.HAS_SIGNING_SECRETS == 'true' }}
         id: sign_app
-        uses: r0adkll/sign-android-release@v1
-        with:
-          releaseDirectory: app/build/outputs/apk/release
-          signingKeyBase64: ${{ secrets.KEYSTORE_BASE64 }}
-          alias: ${{ secrets.KEY_ALIAS }}
-          keyStorePassword: ${{ secrets.KEYSTORE_PASSWORD }}
-          keyPassword: ${{ secrets.KEY_PASSWORD }}
+        shell: bash
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          apksigner="$(ls "$ANDROID_HOME"/build-tools/*/apksigner | grep -v -e '-rc' | sort -V | tail -n 1)"
+          keystore="$RUNNER_TEMP/release.keystore"
+          trap 'rm -f "$keystore"' EXIT
+          printf '%s' "$KEYSTORE_BASE64" | base64 -d > "$keystore"
+
+          signed_path="app/build/outputs/apk/release/app-release.apk"
+          "$apksigner" sign \
+            --ks "$keystore" \
+            --ks-key-alias "$KEY_ALIAS" \
+            --ks-pass env:KEYSTORE_PASSWORD \
+            --key-pass env:KEY_PASSWORD \
+            --v4-signing-enabled false \
+            --out "$signed_path" \
+            app/build/outputs/apk/release/app-release-unsigned.apk
+          "$apksigner" verify --print-certs "$signed_path"
+          echo "signedReleaseFile=$signed_path" >> "$GITHUB_OUTPUT"
 
       - name: Select APK artifact
         id: artifact
