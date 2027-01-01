@@ -349,10 +349,12 @@ internal fun isProjectOf(projectDir: File, source: File, copied: Boolean): Boole
         return copiedFiles.any { it.name == source.name && hasSameContents(it, source) }
     }
     val infoFile = importedProjectInfoFile(projectDir)
-    val savedSourcePath = runCatching {
-        Json.decodeFromString(ProjectModel.serializer(), infoFile.readText()).sourceFilePath
-    }.getOrNull()
-    return copiedFiles.isEmpty() && savedSourcePath == source.path
+    // The same file can be reached through different paths, such as /sdcard.
+    val isSameSource = runCatching {
+        val savedModel = Json.decodeFromString(ProjectModel.serializer(), infoFile.readText())
+        File(savedModel.sourceFilePath).canonicalFile == source.canonicalFile
+    }.getOrDefault(false)
+    return copiedFiles.isEmpty() && isSameSource
 }
 
 private fun hasSameContents(first: File, second: File): Boolean {
