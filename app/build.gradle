@@ -26,8 +26,8 @@ android {
         applicationId "com.kyhsgeekcode.disassembler"
         minSdkVersion 21
         targetSdkVersion 35
-        versionCode 18
-        versionName "2.1.5"
+        versionCode 19
+        versionName "2.2.0"
         multiDexEnabled true
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         externalNativeBuild {
